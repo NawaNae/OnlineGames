@@ -1,0 +1,473 @@
+export const CATEGORY_LABELS = {
+  all: '全部遊戲',
+  chinese: '中式棋類',
+  hidden: '暗棋與牌類',
+  strategy: '國際與策略',
+};
+
+export const GAME_REGISTRY = [
+  {
+    id: 'xiangqi',
+    name: '中國象棋',
+    enName: 'Xiangqi',
+    category: 'chinese',
+    players: '2 人',
+    sideLabels: ['紅方 (先手)', '黑方 (後手)'],
+    tags: ['經典', '楚河漢界', '紅木擬物'],
+    summary: '標準 9×10 紅木描金棋盤與雕刻木棋，完整支援蹩馬腿、塞象眼、炮打隔山、王不見王與將死判定。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="8" y="6" width="104" height="64" rx="5" fill="var(--svg-rosewood-fill)" stroke="var(--svg-gold-line)" stroke-width="1.6"/>
+      <line x1="8" y1="38" x2="112" y2="38" stroke="var(--svg-gold-line)" stroke-dasharray="3 2"/>
+      <circle cx="38" cy="24" r="12" fill="var(--svg-piece-fill)" stroke="var(--piece-black)" stroke-width="1.5"/>
+      <text x="38" y="29" text-anchor="middle" font-size="13" font-family="var(--font-calligraphy)" font-weight="700" fill="var(--piece-black)">將</text>
+      <circle cx="82" cy="52" r="12" fill="var(--svg-piece-fill)" stroke="var(--piece-red)" stroke-width="1.5"/>
+      <text x="82" y="57" text-anchor="middle" font-size="13" font-family="var(--font-calligraphy)" font-weight="700" fill="var(--piece-red)">帥</text>
+    </svg>`,
+    load: () => import('./xiangqi/index.js'),
+  },
+  {
+    id: 'banqi',
+    name: '台灣暗棋',
+    enName: 'Banqi',
+    category: 'hidden',
+    players: '2 人',
+    sideLabels: ['先翻', '後翻'],
+    settingsSchema: [
+      {
+        key: 'enableRookCharge',
+        label: '車衝（車直線直衝吃子）',
+        type: 'toggle',
+        description: '車平時走空格仍限 1 格；吃子時可沿直線無阻擋直衝吃掉遠方敵方明棋。',
+      },
+      {
+        key: 'rookChargeIgnoreRank',
+        label: '車衝破階衝撞（距離 ≥ 2 格）',
+        type: 'toggle',
+        dependsOn: 'enableRookCharge',
+        description: '車直衝距離 ≥ 2 格時無視階級（可撞死將／士／象／騎）；關閉則仍須依階級吃子。',
+      },
+      {
+        key: 'enableHorseDiag',
+        label: '馬斜（馬斜角一格吃子）',
+        type: 'toggle',
+        description: '馬平時走空格仍限十字 1 格；吃子時可斜角 1 格吃掉敵方明棋（預設限同階或以下）。',
+      },
+      {
+        key: 'horseDiagIgnoreRank',
+        label: '馬斜跨階級（可斜吃比馬大的棋）',
+        type: 'toggle',
+        dependsOn: 'enableHorseDiag',
+        description: '開啟後，馬斜角吃子無視階級限制，可直接斜吃車／象／士／將／騎；十字方向仍維持原階級。',
+      },
+      {
+        key: 'enableCavalry',
+        label: '騎兵（兵＋馬合體成騎）',
+        type: 'toggle',
+        description: '相鄰己方明棋「兵/卒」與「馬/傌」互點合體為最強「騎」（騎 > 將 > 士 > 象 > 車 > 馬 > 炮 > 兵）；特例：車克騎兵，車可吃騎且騎不可吃車。',
+      },
+      {
+        key: 'enableChainCapture',
+        label: '連吃（吃子後可連續追擊）',
+        type: 'toggle',
+        description: '己方棋子吃掉敵方明棋後，若落點處仍能繼續吃其他敵方明棋，可選擇繼續連吃（不可走空或翻棋），或點「結束連吃」換對手。',
+      },
+    ],
+    tags: ['普通暗棋', '車衝', '馬斜', '騎兵', '連吃', '自訂規則'],
+    summary: '4×8 台灣暗棋全規則整合版！預設經典普通暗棋，開局可自由混搭「車衝、馬斜（可選跨階級）、騎兵合體、連吃」等進階玩法。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="6" y="10" width="108" height="56" rx="6" fill="var(--svg-rosewood-fill)" stroke="var(--svg-gold-line)" stroke-width="1.5"/>
+      <circle cx="30" cy="38" r="13" fill="var(--svg-piece-back-fill)" stroke="rgba(255,240,210,0.45)" stroke-width="1.4"/>
+      <circle cx="30" cy="38" r="8.5" fill="none" stroke="rgba(92,54,20,0.45)" stroke-width="1.2"/>
+      <circle cx="60" cy="38" r="13" fill="var(--svg-piece-fill)" stroke="var(--piece-red)" stroke-width="1.5"/>
+      <text x="60" y="43" text-anchor="middle" font-size="13" font-family="var(--font-calligraphy)" font-weight="700" fill="var(--piece-red)">炮</text>
+      <circle cx="90" cy="38" r="13" fill="var(--svg-piece-fill)" stroke="var(--piece-black)" stroke-width="1.5"/>
+      <text x="90" y="43" text-anchor="middle" font-size="13" font-family="var(--font-calligraphy)" font-weight="700" fill="var(--piece-black)">卒</text>
+    </svg>`,
+    load: () => import('./banqi/index.js'),
+  },
+  {
+    id: 'junqi',
+    name: '陸軍棋',
+    enName: 'Junqi',
+    category: 'hidden',
+    players: '2 人',
+    hiddenInfoLocalTest: true,
+    sideLabels: ['紅軍 (先手)', '藍軍 (後手)'],
+    tags: ['戰爭迷霧', '佈陣策略', '工兵鐵路'],
+    summary: '5×12 鐵路公路與行營保護，P2P 內建真實戰爭迷霧，開局可自訂交換佈陣與奪軍旗。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="8" y="6" width="104" height="64" rx="5" fill="var(--svg-wood-fill)" stroke="var(--board-grid-line)" stroke-width="1.4"/>
+      <line x1="18" y1="38" x2="102" y2="38" stroke="var(--board-grid-line)" stroke-width="2" stroke-dasharray="4 3"/>
+      <rect x="20" y="14" width="32" height="18" rx="4" fill="#2563eb"/>
+      <text x="36" y="27" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">軍旗</text>
+      <rect x="68" y="44" width="32" height="18" rx="4" fill="#dc2626"/>
+      <text x="84" y="57" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">司令</text>
+    </svg>`,
+    load: () => import('./junqi/index.js'),
+  },
+  {
+    id: 'chess',
+    name: '西洋棋',
+    enName: 'Chess',
+    category: 'strategy',
+    players: '2 人',
+    sideLabels: ['白方 (先手)', '黑方 (後手)'],
+    tags: ['木頭/石頭風格', '王車易位', '經典策略'],
+    summary: '支援木頭與石頭兩種棋盤棋子材質切換，完整國際象棋規則：王車易位、吃過路兵、兵升變與逼和。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="14" y="6" width="92" height="64" rx="4" fill="var(--chess-light)" stroke="var(--border-strong)"/>
+      <rect x="14" y="6" width="23" height="32" fill="var(--chess-dark)"/>
+      <rect x="60" y="6" width="23" height="32" fill="var(--chess-dark)"/>
+      <rect x="37" y="38" width="23" height="32" fill="var(--chess-dark)"/>
+      <rect x="83" y="38" width="23" height="32" fill="var(--chess-dark)"/>
+      <text x="48" y="32" text-anchor="middle" font-size="24" fill="#111827">♞</text>
+      <text x="72" y="62" text-anchor="middle" font-size="24" fill="#ffffff" stroke="#111" stroke-width="0.6">♕</text>
+    </svg>`,
+    load: () => import('./chess/index.js'),
+  },
+  {
+    id: 'go',
+    name: '圍棋',
+    enName: 'Go / Weiqi',
+    category: 'strategy',
+    players: '2 人',
+    sideLabels: ['黑棋 (先手)', '白棋 (貼6.5目)'],
+    settingsSchema: [
+      {
+        key: 'size',
+        label: '棋盤路數',
+        type: 'segmented',
+        options: [
+          { value: 19, label: '19 路 (標準)' },
+          { value: 13, label: '13 路' },
+          { value: 9, label: '9 路 (快棋)' },
+        ],
+      },
+    ],
+    tags: ['預設19路', '地盤試算', '提子打劫'],
+    summary: '預設標準 19 路（可切換 13/9 路），黑白落子預覽、提子打劫、盤面地盤歸屬標示與中國數子明細。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="12" y="6" width="96" height="64" rx="5" fill="var(--svg-wood-fill)" stroke="var(--board-grid-line)" stroke-width="1.3"/>
+      <path d="M26 20H94 M26 38H94 M26 56H94 M38 12V64 M60 12V64 M82 12V64" stroke="var(--board-grid-line)" stroke-width="1"/>
+      <circle cx="38" cy="38" r="9" fill="#18181b"/>
+      <circle cx="60" cy="38" r="9" fill="#ffffff" stroke="#334155"/>
+      <circle cx="60" cy="20" r="9" fill="#18181b"/>
+      <circle cx="82" cy="56" r="9" fill="#ffffff" stroke="#334155"/>
+    </svg>`,
+    load: () => import('./go/index.js'),
+  },
+  {
+    id: 'gomoku',
+    name: '五子棋',
+    enName: 'Gomoku',
+    category: 'strategy',
+    players: '2 人',
+    sideLabels: ['黑棋 (先手)', '白棋 (後手)'],
+    tags: ['15路標準盤', '五子連線', '輕快對弈'],
+    summary: '經典 15×15 棋盤五子連線對決，支援黑白落子預覽、最後一手標記與勝利五連珠高亮顯示。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="12" y="6" width="96" height="64" rx="5" fill="var(--svg-wood-fill)" stroke="var(--board-grid-line)" stroke-width="1.3"/>
+      <path d="M22 22H98 M22 38H98 M22 54H98 M34 12V64 M50 12V64 M66 12V64 M82 12V64" stroke="var(--board-grid-line)" stroke-width="1"/>
+      <circle cx="34" cy="54" r="6.5" fill="#18181b"/>
+      <circle cx="50" cy="38" r="6.5" fill="#18181b"/>
+      <circle cx="66" cy="22" r="6.5" fill="#18181b"/>
+      <circle cx="66" cy="54" r="6.5" fill="#ffffff" stroke="#334155"/>
+      <circle cx="82" cy="38" r="6.5" fill="#ffffff" stroke="#334155"/>
+    </svg>`,
+    load: () => import('./gomoku/index.js'),
+  },
+  {
+    id: 'hanafuda',
+    name: '花牌 (花札)',
+    enName: 'Hanafuda Koi-Koi',
+    category: 'hidden',
+    players: '2 人 (限雙人)',
+    hasTableHud: true,
+    hiddenInfoLocalTest: true,
+    sideLabels: ['先手', '後手'],
+    tags: ['日式花札', '來來規則', '限雙人'],
+    summary: '48 張十二月份傳統花牌雙人來來對決！完整五光、豬鹿蝶、赤短青短、花見月見酒役種與 P2P 隱藏手牌。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-felt-fill)" stroke="var(--border-strong)"/>
+      <rect x="20" y="16" width="24" height="44" rx="3" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+      <circle cx="32" cy="30" r="7" fill="#dc2626"/>
+      <rect x="48" y="16" width="24" height="44" rx="3" fill="#fffdf8" stroke="#be123c" stroke-width="1.8"/>
+      <rect x="55" y="24" width="10" height="26" rx="1.5" fill="#dc2626"/>
+      <rect x="76" y="16" width="24" height="44" rx="3" fill="#991b1b" stroke="#18181b" stroke-width="1.8"/>
+    </svg>`,
+    load: () => import('./hanafuda/index.js'),
+  },
+  {
+    id: 'chinese-checkers',
+    name: '中國跳棋',
+    enName: 'Chinese Checkers',
+    category: 'chinese',
+    players: '2 / 3 / 4 / 6 人',
+    maxPlayers: 6,
+    allowedPlayerCounts: [2, 3, 4, 6],
+    sideLabels: ['紅方 (先手)', '藍方', '綠方', '橘方', '紫方', '黃方'],
+    settingsSchema: [
+      {
+        key: 'playerCount',
+        label: '參賽人數',
+        type: 'segmented',
+        options: [
+          { value: 2, label: '2 人' },
+          { value: 3, label: '3 人' },
+          { value: 4, label: '4 人' },
+          { value: 6, label: '6 人' },
+        ],
+      },
+    ],
+    tags: ['2-6人連線', '六角星盤', '多段連跳'],
+    summary: '經典 121 洞六角木質星盤，完整支援 2、3、4、6 人同機或 P2P 多人連線，各色目標區清楚標示。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <circle cx="60" cy="38" r="32" fill="var(--svg-wood-fill)" stroke="var(--board-grid-line)" stroke-width="1.5"/>
+      <polygon points="60,10 84,52 36,52" fill="rgba(255,255,255,0.22)" stroke="var(--board-grid-line)" stroke-width="1.1"/>
+      <polygon points="60,66 36,24 84,24" fill="rgba(255,255,255,0.22)" stroke="var(--board-grid-line)" stroke-width="1.1"/>
+      <circle cx="60" cy="18" r="4.5" fill="#2563eb"/>
+      <circle cx="55" cy="25" r="4.5" fill="#2563eb"/>
+      <circle cx="65" cy="25" r="4.5" fill="#2563eb"/>
+      <circle cx="60" cy="58" r="4.5" fill="#dc2626"/>
+      <circle cx="55" cy="51" r="4.5" fill="#dc2626"/>
+      <circle cx="65" cy="51" r="4.5" fill="#dc2626"/>
+    </svg>`,
+    load: () => import('./chinese-checkers/index.js'),
+  },
+  {
+    id: 'last-card',
+    name: '彩牌快出',
+    enName: 'Last Card',
+    category: 'hidden',
+    players: '2–6 人',
+    maxPlayers: 6,
+    hasTableHud: true,
+    hiddenInfoLocalTest: true,
+    allowedPlayerCounts: [2, 3, 4, 5, 6],
+    sideLabels: ['先手', '2號位', '3號位', '4號位', '5號位', '6號位'],
+    settingsSchema: [
+      {
+        key: 'playerCount',
+        label: '參賽人數',
+        type: 'segmented',
+        options: [2, 3, 4, 5, 6].map((n) => ({ value: n, label: `${n} 人` })),
+      },
+      {
+        key: 'allowDrawStacking',
+        label: '允許 +2 與 +4 互疊罰抽',
+        type: 'toggle',
+        description: '開啟後，面對 +2 可疊出 +2 或 +4，面對 +4 也可疊出 +2 或 +4，罰抽張數持續累計直到有人無法疊牌而承受。',
+      },
+      {
+        key: 'allowJumpIn',
+        label: '完全同牌搶出（比下家快即可搶）',
+        type: 'toggle',
+        description: '非自己回合時，若持有與棄牌頂張「完全同色且同數字／符號」的彩色牌，搶在下家出牌前點擊即可直接搶出，並由搶出者的下一位繼續！',
+      },
+      {
+        key: 'enableSwapTarget',
+        label: '加入「換牌」卡（固定色指定交換）',
+        type: 'toggle',
+        description: '四種顏色各加入 1 張換牌卡，打出後可指定任一對手交換整副手牌。',
+      },
+      {
+        key: 'enableRotateAll',
+        label: '加入「旋轉換牌」卡（萬用選色輪轉）',
+        type: 'toggle',
+        description: '加入萬用旋轉換牌卡，打出選色後全體玩家依目前方向輪轉手牌。',
+      },
+    ],
+    tags: ['2-6人連線', '喊LAST', '+2/+4互疊', '同牌搶出', '派對牌類'],
+    summary: '原創四色快節奏接龍牌局！剩一張記得大喊「LAST!」，支援 +2/+4 互疊罰抽、完全同牌搶出、指定換牌與萬用旋轉換牌。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-felt-fill)" stroke="var(--border-strong)"/>
+      <g transform="rotate(-8 33 38)">
+        <rect x="20" y="16" width="26" height="44" rx="5" fill="#dc2626" stroke="#f8fafc" stroke-width="1.6"/>
+        <polygon points="33,24 42,38 33,52 24,38" fill="rgba(255,255,255,0.22)"/>
+        <text x="33" y="43" text-anchor="middle" font-size="13" font-weight="900" fill="#fff">7</text>
+      </g>
+      <rect x="47" y="15" width="26" height="44" rx="5" fill="#2563eb" stroke="#f8fafc" stroke-width="1.6"/>
+      <polygon points="60,23 69,37 60,51 51,37" fill="rgba(255,255,255,0.22)"/>
+      <text x="60" y="42" text-anchor="middle" font-size="13" font-weight="900" fill="#fff">+2</text>
+      <g transform="rotate(8 87 38)">
+        <rect x="74" y="16" width="26" height="44" rx="5" fill="#0f172a" stroke="#f8fafc" stroke-width="1.6"/>
+        <polygon points="87,25 95,38 87,51 79,38" fill="rgba(250,204,21,0.24)" stroke="#facc15" stroke-width="1.2"/>
+        <text x="87" y="41" text-anchor="middle" font-size="9" font-weight="900" fill="#fef08a">LAST</text>
+      </g>
+    </svg>`,
+    load: () => import('./last-card/index.js'),
+  },
+  {
+    id: 'pepper-row',
+    name: '辣椒警報',
+    enName: 'Pepper Panic',
+    category: 'hidden',
+    players: '2–6 人',
+    maxPlayers: 6,
+    hasTableHud: true,
+    hiddenInfoLocalTest: true,
+    allowedPlayerCounts: [2, 3, 4, 5, 6],
+    sideLabels: ['1號位', '2號位', '3號位', '4號位', '5號位', '6號位'],
+    settingsSchema: [
+      {
+        key: 'playerCount',
+        label: '參賽人數',
+        type: 'segmented',
+        options: [2, 3, 4, 5, 6].map((n) => ({ value: n, label: `${n} 人` })),
+      },
+      {
+        key: 'mode',
+        label: '賽制模式',
+        type: 'segmented',
+        options: [
+          { value: 'classic100', label: '100辣標準賽' },
+          { value: 'single', label: '10回合速戰' },
+        ],
+        description: '每位玩家開局擁有 100 顆辣椒，收牌即往下扣辣椒！標準賽打到有人扣光（≤ 0）為止，剩餘辣椒最多者勝出。',
+      },
+    ],
+    tags: ['2-6人同步出牌', '100往下扣', '避開第6張', '心機派對'],
+    summary: '原創辣椒主題 1–104 數字列心機對決！每人從 100 顆辣椒往下扣，全員同步暗選亮牌，小心避開第 6 張爆辣扣分，剩最多辣椒者勝出！',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-felt-fill)" stroke="var(--border-strong)"/>
+      <rect x="18" y="16" width="24" height="44" rx="4" fill="#fffbeb" stroke="#ea580c" stroke-width="1.8"/>
+      <text x="30" y="38" text-anchor="middle" font-size="12" font-weight="800" fill="#9a3412">25</text>
+      <text x="30" y="52" text-anchor="middle" font-size="9" fill="#ea580c">🌶🌶</text>
+      <rect x="48" y="16" width="24" height="44" rx="4" fill="#fef3c7" stroke="#ca8a04" stroke-width="2"/>
+      <text x="60" y="38" text-anchor="middle" font-size="12" font-weight="900" fill="#854d0e">55</text>
+      <text x="60" y="52" text-anchor="middle" font-size="8.5" fill="#b45309">7🌶</text>
+      <rect x="78" y="16" width="24" height="44" rx="4" fill="#fef2f2" stroke="#dc2626" stroke-width="1.8"/>
+      <text x="90" y="38" text-anchor="middle" font-size="12" font-weight="800" fill="#991b1b">88</text>
+      <text x="90" y="52" text-anchor="middle" font-size="8.5" fill="#dc2626">5🌶</text>
+    </svg>`,
+    load: () => import('./pepper-row/index.js'),
+  },
+  {
+    id: 'yacht-dice',
+    name: '快艇骰子',
+    enName: 'Yacht Dice',
+    category: 'strategy',
+    players: '1–4 人',
+    maxPlayers: 4,
+    hasTableHud: true,
+    allowedPlayerCounts: [1, 2, 3, 4],
+    sideLabels: ['先手', '2號位', '3號位', '4號位'],
+    settingsSchema: [
+      {
+        key: 'playerCount',
+        label: '參賽人數',
+        type: 'segmented',
+        options: [
+          { value: 1, label: '1人單機' },
+          { value: 2, label: '2 人' },
+          { value: 3, label: '3 人' },
+          { value: 4, label: '4 人' },
+        ],
+      },
+    ],
+    tags: ['1-4人連線', '五顆骰子', '上區獎勵', '策略運氣'],
+    summary: '經典五骰十二格計分對決！每回合最多擲骰 3 次並自由保留骰子，拚葫蘆、大小順、+35 上區獎勵與 50 分快艇大滿貫。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-wood-fill)" stroke="var(--board-grid-line)" stroke-width="1.4"/>
+      <rect x="20" y="21" width="32" height="32" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+      <circle cx="36" cy="37" r="4.2" fill="#dc2626"/>
+      <rect x="66" y="21" width="32" height="32" rx="6" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+      <circle cx="75" cy="30" r="2.8" fill="#18181b"/>
+      <circle cx="89" cy="30" r="2.8" fill="#18181b"/>
+      <circle cx="82" cy="37" r="2.8" fill="#18181b"/>
+      <circle cx="75" cy="44" r="2.8" fill="#18181b"/>
+      <circle cx="89" cy="44" r="2.8" fill="#18181b"/>
+    </svg>`,
+    load: () => import('./yacht-dice/index.js'),
+  },
+  {
+    id: 'reversi',
+    name: '黑白棋',
+    enName: 'Reversi',
+    category: 'strategy',
+    players: '2 人',
+    sideLabels: ['黑棋 (先手)', '白棋 (後手)'],
+    tags: ['8×8翻棋', '夾擊逆轉', '經典策略'],
+    summary: '經典 8×8 翻面黑白棋！夾擊對手棋子整排翻轉成己色，支援合法落子提示、即時翻面動畫與無步自動讓先。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="14" y="6" width="92" height="64" rx="5" fill="#1e5631" stroke="var(--board-grid-line)" stroke-width="1.5"/>
+      <path d="M14 27H106 M14 49H106 M37 6V70 M60 6V70 M83 6V70" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+      <circle cx="48.5" cy="27" r="8.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+      <circle cx="71.5" cy="27" r="8.5" fill="#18181b" stroke="#52525b" stroke-width="1"/>
+      <circle cx="48.5" cy="49" r="8.5" fill="#18181b" stroke="#52525b" stroke-width="1"/>
+      <circle cx="71.5" cy="49" r="8.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+      <circle cx="25.5" cy="27" r="3" fill="rgba(74,222,128,0.85)"/>
+      <circle cx="94.5" cy="49" r="3" fill="rgba(74,222,128,0.85)"/>
+    </svg>`,
+    load: () => import('./reversi/index.js'),
+  },
+  {
+    id: 'battleship',
+    name: '海軍棋 (海戰棋)',
+    enName: 'Naval Battle',
+    category: 'hidden',
+    players: '2 人',
+    hiddenInfoLocalTest: true,
+    sideLabels: ['藍海艦隊 (先手)', '紅洋艦隊 (後手)'],
+    settingsSchema: [
+      {
+        key: 'extraTurnOnHit',
+        label: '命中目標可連續開火',
+        type: 'toggle',
+        description: '開啟後，只要砲擊命中敵艦即可繼續開火，直到落空才換對方行動。',
+      },
+    ],
+    tags: ['10×10海戰', '佈艦轟炸', '戰爭迷霧'],
+    summary: '經典 10×10 座標猜船海戰棋！秘密部署航母、戰艦、巡洋艦、潛艇與驅逐艦五艘軍艦，輪流鎖定座標開火擊沉敵方全艦。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="10" y="6" width="100" height="64" rx="6" fill="#0f2942" stroke="#38bdf8" stroke-width="1.4"/>
+      <path d="M10 22H110 M10 38H110 M10 54H110 M30 6V70 M50 6V70 M70 6V70 M90 6V70" stroke="rgba(56,189,248,0.2)" stroke-width="1"/>
+      <rect x="22" y="25" width="54" height="10" rx="5" fill="#94a3b8" stroke="#e2e8f0" stroke-width="1.2"/>
+      <circle cx="60" cy="30" r="5" fill="#ef4444" stroke="#fef08a" stroke-width="1.4"/>
+      <circle cx="98" cy="46" r="4" fill="#e2e8f0" opacity="0.8"/>
+      <circle cx="40" cy="58" r="7" fill="none" stroke="#38bdf8" stroke-width="1.4" stroke-dasharray="2 2"/>
+    </svg>`,
+    load: () => import('./battleship/index.js'),
+  },
+  {
+    id: 'geomaster',
+    name: '地理大師',
+    enName: 'GeoMaster',
+    category: 'strategy',
+    externalUrl: 'https://nawanae.github.io/geoMaster/',
+    players: '1–多人 P2P',
+    tags: ['台灣/日本/中國/世界', '地標鐵道區塊', '多模式猜謎', 'P2P競速'],
+    summary: '跨區域互動地理猜謎挑戰！完整支援日本、中國、世界與台灣地圖，涵蓋著名地標、鐵道車站與行政區塊等多模式猜謎，內建 WebRTC P2P 多人開房競速與觀戰。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <defs>
+        <linearGradient id="gm-sea" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#0f172a"/>
+          <stop offset="100%" stop-color="#0c4a6e"/>
+        </linearGradient>
+        <linearGradient id="gm-globe" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#34d399"/>
+          <stop offset="100%" stop-color="#0284c7"/>
+        </linearGradient>
+      </defs>
+      <rect x="6" y="6" width="108" height="64" rx="7" fill="url(#gm-sea)" stroke="#38bdf8" stroke-width="1.2" stroke-opacity="0.6"/>
+      <circle cx="58" cy="38" r="24" fill="rgba(14,165,233,0.18)" stroke="#38bdf8" stroke-width="1.3"/>
+      <ellipse cx="58" cy="38" rx="11" ry="24" fill="none" stroke="rgba(125,211,252,0.45)" stroke-width="1"/>
+      <line x1="34" y1="38" x2="82" y2="38" stroke="rgba(125,211,252,0.45)" stroke-width="1"/>
+      <path d="M44 26 Q54 20 64 26 Q72 34 66 44 Q56 50 48 42 Z" fill="url(#gm-globe)" opacity="0.88"/>
+      <circle cx="66" cy="24" r="3" fill="#f59e0b" stroke="#fff" stroke-width="1"/>
+      <circle cx="48" cy="35" r="2.7" fill="#38bdf8" stroke="#fff" stroke-width="0.9"/>
+      <circle cx="62" cy="48" r="2.7" fill="#fb7185" stroke="#fff" stroke-width="0.9"/>
+      <g transform="translate(21 24)">
+        <circle cx="0" cy="0" r="9" fill="rgba(15,23,42,0.75)" stroke="#38bdf8" stroke-width="1.2"/>
+        <polygon points="0,-5.5 2.2,0 0,5.5 -2.2,0" fill="#38bdf8"/>
+        <polygon points="0,-5.5 2.2,0 -2.2,0" fill="#f87171"/>
+      </g>
+      <text x="97" y="22" text-anchor="middle" font-size="8" font-weight="700" fill="#7dd3fc">P2P</text>
+      <text x="97" y="60" text-anchor="middle" font-size="7" font-weight="700" fill="#cbd5e1">台日中世</text>
+    </svg>`,
+  },
+];
+
+export function getGameMeta(id) {
+  return GAME_REGISTRY.find((g) => g.id === id) || null;
+}

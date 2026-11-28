@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-Hant" data-color-mode="light" data-style-theme="tactile">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>桌遊方舟 Tabletop P2P — 免註冊 WebRTC 多人桌遊</title>
+  <meta name="description" content="免註冊、免後端，支援 WebRTC P2P 點對點連線的開源網頁桌遊大廳。收錄中國象棋、台灣暗棋、陸軍棋、西洋棋、圍棋、五子棋、黑白棋、海軍棋、花牌、彩牌快出、辣椒警報、快艇骰子與中國跳棋。" />
+  <meta name="theme-color" content="#b45309" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="桌遊方舟" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+  <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@700&family=Noto+Serif+TC:wght@700;900&display=swap" />
+  <link rel="stylesheet" href="./assets/styles/tokens.css" />
+  <link rel="stylesheet" href="./assets/styles/main.css" />
+  <link rel="stylesheet" href="./assets/styles/boards.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <button type="button" class="brand-btn" id="brand-home-btn" aria-label="回到桌遊導覽頁">
+        <span class="brand-mark" aria-hidden="true">♟</span>
+        <span class="brand-title">桌遊方舟 <span class="muted brand-sub">P2P</span></span>
+      </button>
+
+      <div class="header-controls">
+        <div class="quick-name-pill" title="可直接點擊修改暱稱，跨遊戲與 P2P 房間即時同步">
+          <button type="button" class="quick-avatar-btn" id="profile-btn" aria-label="變更頭像與設定">
+            <span id="profile-avatar">🦊</span>
+          </button>
+          <input
+            type="text"
+            class="quick-name-input"
+            id="quick-nickname-input"
+            maxlength="20"
+            placeholder="輸入暱稱"
+            aria-label="快速編輯玩家暱稱"
+          />
+        </div>
+
+        <button type="button" class="header-icon-btn" id="settings-btn" title="外觀、主題、動畫與訪客設定" aria-label="開啟設定">
+          <span aria-hidden="true">⚙️</span>
+          <span class="header-btn-label">設定</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main" id="app-root" aria-live="polite"></main>
+
+  <dialog class="profile-dialog settings-dialog" id="settings-dialog" aria-label="偏好與身分設定">
+    <form method="dialog" id="profile-form">
+      <div class="dialog-head">
+        <h3 style="margin:0;">⚙️ 設定與訪客身分</h3>
+        <button type="button" class="dialog-close-btn" id="settings-close-btn" aria-label="關閉設定">✕</button>
+      </div>
+
+      <section class="settings-section">
+        <div class="settings-section-title">🎨 外觀與動畫</div>
+        <div class="settings-row">
+          <span class="settings-label">視覺風格</span>
+          <div class="segmented" role="group" aria-label="視覺風格切換" id="style-theme-group">
+            <button type="button" data-style="tactile">擬物</button>
+            <button type="button" data-style="minimal">簡潔</button>
+          </div>
+        </div>
+        <div class="settings-row">
+          <span class="settings-label">亮暗主題</span>
+          <div class="segmented" role="group" aria-label="亮暗主題切換" id="color-mode-group">
+            <button type="button" data-mode="auto">系統</button>
+            <button type="button" data-mode="light">亮</button>
+            <button type="button" data-mode="dark">暗</button>
+          </div>
+        </div>
+        <div class="settings-row">
+          <span class="settings-label">過場動畫</span>
+          <div class="segmented" role="group" aria-label="過場動畫設定" id="motion-mode-group" title="精簡模式會省去滑順動畫，但仍保留關鍵中間過程">
+            <button type="button" data-motion="full">動畫</button>
+            <button type="button" data-motion="reduced">精簡</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-section-title">👤 訪客身分（免註冊自動儲存）</div>
+        <label style="display:block;font-size:0.84rem;font-weight:600;margin-bottom:6px;">
+          暱稱
+          <input type="text" class="field-input" id="profile-nickname-input" maxlength="20" required style="margin-top:4px;" />
+        </label>
+        <div style="font-size:0.84rem;font-weight:600;margin-top:8px;">選擇頭像</div>
+        <div class="avatar-grid" id="avatar-picker"></div>
+        <div class="muted" style="margin-bottom:4px;">訪客 ID：<code id="profile-dialog-id"></code></div>
+      </section>
+
+      <section class="settings-section settings-pwa-tip">
+        <div class="muted">📱 手機瀏覽器點「分享 → 加入主畫面」即可全螢幕獨立開啟（無網址列），並支援直屏／橫屏自動適配。</div>
+      </section>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button type="button" class="btn" id="profile-cancel-btn">關閉</button>
+        <button type="submit" class="btn btn-primary">儲存身分</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

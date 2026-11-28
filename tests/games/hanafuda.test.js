@@ -1,0 +1,154 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { HanafudaModel, HANAFUDA_DECK, evaluateYaku } from '../../src/games/hanafuda/HanafudaModel.js';
+
+test('Hanafuda deck has 48 unique cards across 12 months and deals deterministically', () => {
+  assert.equal(HANAFUDA_DECK.length, 48);
+  const g1 = new HanafudaModel({ seed: 2026 });
+  const g2 = new HanafudaModel({ seed: 2026 });
+  assert.deepEqual(g1.serialize(), g2.serialize());
+
+  const s = g1.getState();
+  assert.equal(s.hands[0].length, 8);
+  assert.equal(s.hands[1].length, 8);
+  assert.equal(s.field.length, 8);
+  assert.equal(s.deckCount, 24);
+  assert.equal(s.phase, 'play_hand');
+  assert.equal(s.winner, null);
+
+  // Field must not contain 4 cards of the same month
+  const monthCounts = new Map();
+  for (const c of s.field) {
+    monthCounts.set(c.month, (monthCounts.get(c.month) || 0) + 1);
+  }
+  for (const cnt of monthCounts.values()) {
+    assert.ok(cnt < 4);
+  }
+});
+
+test('Hanafuda masks opponent hand and deck in getPublicStateFor (fog of war)', () => {
+  const game = new HanafudaModel({ seed: 99 });
+  const p0 = game.getPublicStateFor(0);
+  const p1 = game.getPublicStateFor(1);
+
+  assert.equal(p0.hands[0].every((c) => !c.hidden && c.id), true);
+  assert.equal(p0.hands[1].every((c) => c.hidden === true && c.id === undefined), true);
+  assert.equal(p0.deck, undefined);
+  assert.equal(p0.deckCount, 24);
+
+  assert.equal(p1.hands[1].every((c) => !c.hidden && c.id), true);
+  assert.equal(p1.hands[0].every((c) => c.hidden === true && c.id === undefined), true);
+
+  // Spectator (-1) cannot see either player's hand while game is active
+  const spec = game.getPublicStateFor(-1);
+  assert.equal(spec.hands[0].every((c) => c.hidden === true), true);
+  assert.equal(spec.hands[1].every((c) => c.hidden === true), true);
+});
+
+test('Hanafuda evaluates classic Koi-Koi Yaku accurately', () => {
+  const byId = (id) => HANAFUDA_DECK.find((c) => c.id === id);
+
+  // 五光 (10 pts)
+  const goko = evaluateYaku([byId('1-1'), byId('3-1'), byId('8-1'), byId('11-1'), byId('12-1')]);
+  assert.equal(goko.totalPoints, 10);
+  assert.ok(goko.yaku.some((y) => y.name === '五光'));
+
+  // 豬鹿蝶 (5 pts) + 赤短 (5 pts)
+  const combo = evaluateYaku([
+    byId('7-1'), byId('10-1'), byId('6-1'), // Boar, Deer, Butterfly
+    byId('1-2'), byId('2-2'), byId('3-2'),  // Akatan (Red poetry ribbons)
+  ]);
+  assert.equal(combo.totalPoints, 10);
+  assert.ok(combo.yaku.some((y) => y.name === '豬鹿蝶'));
+  assert.ok(combo.yaku.some((y) => y.name === '赤短'));
+
+  // 花見酒 (5) + 月見酒 (5)
+  const sake = evaluateYaku([byId('3-1'), byId('8-1'), byId('9-1')]);
+  assert.equal(sake.totalPoints, 10);
+  assert.ok(sake.yaku.some((y) => y.name === '花見酒'));
+  assert.ok(sake.yaku.some((y) => y.name === '月見酒'));
+
+  // 素札 10 cards = 1 pt, 12 cards = 3 pts
+  const chaffCards = HANAFUDA_DECK.filter((c) => c.type === 'chaff').slice(0, 12);
+  const kasu = evaluateYaku(chaffCards);
+  assert.equal(kasu.totalPoints, 3);
+  assert.ok(kasu.yaku.some((y) => y.name.includes('素札')));
+});
+
+test('Hanafuda handles matching capture, choice when 2 field cards match, and Koi-Koi / Shobu decision', () => {
+  const game = new HanafudaModel({ seed: 42 });
+  const byId = (id) => HANAFUDA_DECK.find((c) => c.id === id);
+
+  // Craft deterministic state where Player 0 holds Pine Crane (1-1),
+  // field has 2 Pine chaff cards (1-3, 1-4), and top of deck is Cherry Curtain (3-1) with no match.
+  // Player 0 already captured 8-1 (Moon) and 12-1 (Phoenix), so capturing 1-1 completes 三光 (5 pts)!
+  game.deserialize({
+    seed: 42,
+    turn: 0,
+    phase: 'play_hand',
+    hands: [
+      [byId('1-1'), byId('2-3')],
+      [byId('4-3'), byId('5-3')],
+    ],
+    field: [byId('1-3'), byId('1-4'), byId('6-3')],
+    deck: [byId('3-1'), byId('7-3'), byId('9-3')],
+    captured: [
+      [byId('8-1'), byId('12-1')],
+      [],
+    ],
+    koikoiCount: [0, 0],
+    lastYakuPoints: [0, 0],
+    pendingCard: null,
+    pendingSource: null,
+    lastEvent: null,
+    winner: null,
+    finalScore: null,
+  });
+
+  // Playing 1-1 against 2 Pine cards enters choose_hand_match
+  const r1 = game.applyAction({ type: 'playHand', cardId: '1-1' });
+  assert.equal(r1.ok, true);
+  assert.equal(game.getState().phase, 'choose_hand_match');
+
+  // Choose field card 1-3 -> captures 1-1 & 1-3, auto-draws 3-1 onto field, forms 三光 -> koikoi_choice!
+  const r2 = game.applyAction({ type: 'chooseMatch', targetFieldId: '1-3' });
+  assert.equal(r2.ok, true);
+  const stAfterMatch = game.getState();
+  assert.equal(stAfterMatch.phase, 'koikoi_choice');
+  assert.equal(stAfterMatch.turn, 0);
+  assert.ok(stAfterMatch.actionSeq > 0);
+  assert.ok(stAfterMatch.turnSteps.some((s) => s.kind === 'hand_capture'));
+  assert.ok(stAfterMatch.turnSteps.some((s) => s.kind === 'deck_flip_place' && s.card?.id === '3-1'));
+
+  // Calling Koi-Koi continues game and passes turn to Player 1
+  const r3 = game.applyAction({ type: 'decision', choice: 'koikoi' });
+  assert.equal(r3.ok, true);
+  assert.equal(game.getState().phase, 'play_hand');
+  assert.equal(game.getState().turn, 1);
+  assert.equal(game.getState().koikoiCount[0], 1);
+
+  // Also test Shobu immediately ending the game with score
+  const gShobu = new HanafudaModel({ seed: 42 });
+  gShobu.deserialize(game.serialize());
+  // Rewind to koikoi_choice via fresh setup
+  gShobu.deserialize({
+    seed: 42,
+    turn: 0,
+    phase: 'koikoi_choice',
+    hands: [[byId('2-3')], [byId('4-3')]],
+    field: [byId('1-4'), byId('6-3'), byId('3-1')],
+    deck: [byId('7-3')],
+    captured: [[byId('8-1'), byId('12-1'), byId('1-1'), byId('1-3')], []],
+    koikoiCount: [0, 0],
+    lastYakuPoints: [0, 0],
+    pendingCard: null,
+    pendingSource: null,
+    lastEvent: null,
+    winner: null,
+    finalScore: null,
+  });
+  assert.equal(gShobu.applyAction({ type: 'decision', choice: 'shobu' }).ok, true);
+  const end = gShobu.getState();
+  assert.equal(end.winner, 0);
+  assert.equal(end.finalScore.points, 5);
+});

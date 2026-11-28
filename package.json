@@ -1,0 +1,10 @@
+{
+  "name": "tabletop-p2p-hub",
+  "version": "1.0.0",
+  "description": "Zero-registration WebRTC P2P multiplayer board game hub for GitHub Pages (MVC + TDD).",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/**/*.test.js",
+    "dev": "node scripts/dev-server.mjs"
+  }
+}

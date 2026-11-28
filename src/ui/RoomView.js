@@ -1,0 +1,1471 @@
+import { showToast } from './Toast.js';
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+const STATE_LABELS = {
+  idle: '本地遊戲',
+  connecting: '連線配對中…',
+  connected: 'P2P 已連線',
+  disconnected: '連線已中斷',
+  error: '連線失敗',
+};
+
+function extractPlayerScoreBadge(gameId, state, side) {
+  if (!state) return null;
+  if (gameId === 'pepper-row' && Array.isArray(state.scores)) {
+    const sc = state.scores[side] ?? 100;
+    return { text: `${sc}🌶`, tone: sc <= 25 ? 'danger' : (sc <= 50 ? 'warm' : 'accent') };
+  }
+  if (gameId === 'yacht-dice' && Array.isArray(state.totals) && state.totals[side]) {
+    return { text: `${state.totals[side].total} 分`, tone: 'accent' };
+  }
+  if (gameId === 'hanafuda' && Array.isArray(state.yaku) && state.yaku[side]) {
+    const pts = state.finalScore && state.winner === side
+      ? state.finalScore.points
+      : state.yaku[side].totalPoints;
+    return { text: `${pts} 分`, tone: pts > 0 ? 'accent' : 'muted' };
+  }
+  if (gameId === 'last-card' && Array.isArray(state.handCounts)) {
+    const cnt = state.handCounts[side] ?? 0;
+    return { text: `${cnt} 張`, tone: cnt === 1 ? 'danger' : 'muted' };
+  }
+  if (gameId === 'chinese-checkers' && Array.isArray(state.progress)) {
+    return { text: `${state.progress[side] ?? 0}/10`, tone: 'accent' };
+  }
+  if (gameId === 'go' && Array.isArray(state.captures)) {
+    return { text: `提 ${state.captures[side] ?? 0}`, tone: 'muted' };
+  }
+  if (gameId === 'reversi' && Array.isArray(state.counts)) {
+    return { text: `${state.counts[side] ?? 0} 子`, tone: 'accent' };
+  }
+  if (gameId === 'battleship' && Array.isArray(state.sunkCounts)) {
+    const total = state.totalShips || 5;
+    return { text: `沉 ${state.sunkCounts[side] ?? 0}/${total}`, tone: 'accent' };
+  }
+  return null;
+}
+
+function buildSettlementData(gameId, state, players, sideLabels) {
+  const nameOf = (side) => players[side]?.nickname || sideLabels[side] || `座位 ${side + 1}`;
+  const avatarOf = (side) => players[side]?.avatar || '👤';
+  const isDraw = state.winner === 'draw';
+  const winnerSide = !isDraw && Number.isInteger(state.winner) ? state.winner : null;
+  const rows = [];
+  let subtitle = '';
+  let extraHtml = '';
+
+  if (gameId === 'last-card' && Array.isArray(state.handCounts)) {
+    const winCards = winnerSide !== null ? (state.handCounts[winnerSide] ?? 0) : 0;
+    subtitle = isDraw
+      ? '平局結束'
+      : (winCards === 0 ? '率先出完所有手牌奪冠！' : '對手全數認輸，贏得本局勝利！');
+    const order = players.map((p) => ({
+      side: p.side,
+      count: state.handCounts[p.side] ?? 0,
+      resigned: Boolean(state.resignedSides?.includes(p.side)),
+    })).sort((a, b) => {
+      if (a.side === winnerSide) return -1;
+      if (b.side === winnerSide) return 1;
+      if (a.resigned !== b.resigned) return a.resigned ? 1 : -1;
+      return a.count - b.count;
+    });
+    order.forEach((item, idx) => {
+      rows.push({
+        rank: idx + 1,
+        side: item.side,
+        name: nameOf(item.side),
+        avatar: avatarOf(item.side),
+        metric: item.resigned ? '已認輸' : (item.count === 0 ? '0 張（完勝）' : `剩 ${item.count} 張`),
+        highlight: item.side === winnerSide,
+      });
+    });
+  } else if (gameId === 'pepper-row' && Array.isArray(state.scores)) {
+    subtitle = isDraw
+      ? '多位玩家並列最高剩餘辣椒，平手！'
+      : `以最高剩餘 ${state.scores[winnerSide] ?? 0}🌶 辣椒贏得比賽！`;
+    const order = players.map((p) => ({
+      side: p.side,
+      score: state.scores[p.side] ?? 0,
+      resigned: Boolean(state.resignedSides?.includes(p.side)),
+    })).sort((a, b) => {
+      if (a.resigned !== b.resigned) return a.resigned ? 1 : -1;
+      return b.score - a.score;
+    });
+    order.forEach((item, idx) => {
+      rows.push({
+        rank: idx + 1,
+        side: item.side,
+        name: nameOf(item.side),
+        avatar: avatarOf(item.side),
+        metric: item.resigned ? '已認輸' : `剩 ${item.score}🌶`,
+        highlight: item.side === winnerSide,
+      });
+    });
+  } else if (gameId === 'yacht-dice' && Array.isArray(state.totals)) {
+    const winPts = winnerSide !== null ? (state.totals[winnerSide]?.total ?? 0) : 0;
+    subtitle = isDraw ? '雙方總分相同，並列冠軍！' : `以 ${winPts} 分登頂快艇骰子！`;
+    const order = players.map((p) => ({
+      side: p.side,
+      total: state.totals[p.side]?.total ?? 0,
+      bonus: Boolean(state.totals[p.side]?.upperBonus),
+      resigned: Boolean(state.resignedSides?.includes(p.side)),
+    })).sort((a, b) => {
+      if (a.resigned !== b.resigned) return a.resigned ? 1 : -1;
+      return b.total - a.total;
+    });
+    order.forEach((item, idx) => {
+      rows.push({
+        rank: idx + 1,
+        side: item.side,
+        name: nameOf(item.side),
+        avatar: avatarOf(item.side),
+        metric: item.resigned ? '已認輸' : `${item.total} 分${item.bonus ? ' (+35獎)' : ''}`,
+        highlight: item.side === winnerSide,
+      });
+    });
+  } else if (gameId === 'hanafuda') {
+    const fs = state.finalScore;
+    subtitle = isDraw
+      ? '牌山耗盡且無成役，本局流局平手'
+      : (fs ? `喊出勝負，總計 ${fs.points} 分${fs.multiplier > 1 ? `（×${fs.multiplier} 倍）` : ''}` : '獲得本局勝利！');
+    if (fs?.yaku?.length) {
+      extraHtml = `
+        <div class="settlement-yaku-list">
+          ${fs.yaku.map((y) => `<span class="hf-yaku-pill">${escapeHtml(y.name)} +${y.points}</span>`).join('')}
+        </div>
+      `;
+    }
+    players.forEach((p) => {
+      const pts = p.side === winnerSide && fs ? fs.points : (state.yaku?.[p.side]?.totalPoints ?? 0);
+      rows.push({
+        rank: p.side === winnerSide ? 1 : 2,
+        side: p.side,
+        name: nameOf(p.side),
+        avatar: avatarOf(p.side),
+        metric: `${pts} 分 · 收 ${state.captured?.[p.side]?.length ?? 0} 張`,
+        highlight: p.side === winnerSide,
+      });
+    });
+    rows.sort((a, b) => a.rank - b.rank);
+  } else if (gameId === 'chinese-checkers' && Array.isArray(state.progress)) {
+    subtitle = `共 ${state.moveCount ?? 0} 步完成星盤對決！`;
+    const order = players.map((p) => ({
+      side: p.side,
+      done: state.progress[p.side] ?? 0,
+      resigned: Boolean(state.resignedSides?.includes(p.side)),
+    })).sort((a, b) => {
+      if (a.side === winnerSide) return -1;
+      if (b.side === winnerSide) return 1;
+      return b.done - a.done;
+    });
+    order.forEach((item, idx) => {
+      rows.push({
+        rank: idx + 1,
+        side: item.side,
+        name: nameOf(item.side),
+        avatar: avatarOf(item.side),
+        metric: item.resigned ? '已認輸' : `${item.done} / 10 顆到達`,
+        highlight: item.side === winnerSide,
+      });
+    });
+  } else if (gameId === 'go' && state.score) {
+    subtitle = '中國數子結算（白方貼 6.5 目）';
+    rows.push(
+      {
+        rank: winnerSide === 0 ? 1 : 2,
+        side: 0,
+        name: nameOf(0),
+        avatar: avatarOf(0),
+        metric: `黑方 ${state.score.blackTotal} 子（提 ${state.captures?.[0] ?? 0}）`,
+        highlight: winnerSide === 0,
+      },
+      {
+        rank: winnerSide === 1 ? 1 : 2,
+        side: 1,
+        name: nameOf(1),
+        avatar: avatarOf(1),
+        metric: `白方 ${state.score.whiteTotal} 子（含貼目）`,
+        highlight: winnerSide === 1,
+      },
+    );
+    rows.sort((a, b) => a.rank - b.rank);
+  } else if (gameId === 'reversi' && Array.isArray(state.counts)) {
+    const [b, w] = state.counts;
+    subtitle = isDraw ? `雙方各 ${b} 子平手！` : `最終比數 ⚫ ${b} ： ⚪ ${w}`;
+    players.forEach((p) => {
+      const cnt = state.counts[p.side] ?? 0;
+      rows.push({
+        rank: isDraw ? 1 : (p.side === winnerSide ? 1 : 2),
+        side: p.side,
+        name: nameOf(p.side),
+        avatar: avatarOf(p.side),
+        metric: `${p.side === 0 ? '⚫' : '⚪'} ${cnt} 子`,
+        highlight: p.side === winnerSide,
+      });
+    });
+    rows.sort((a, b) => a.rank - b.rank);
+  } else if (gameId === 'battleship') {
+    const total = state.totalShips || 5;
+    subtitle = '成功擊沉敵方全數艦隊，制海權到手！';
+    players.forEach((p) => {
+      const sunk = state.sunkCounts?.[p.side] ?? 0;
+      const stats = state.shotStats?.[p.side];
+      const acc = stats && stats.total > 0 ? Math.round((stats.hits / stats.total) * 100) : 0;
+      rows.push({
+        rank: p.side === winnerSide ? 1 : 2,
+        side: p.side,
+        name: nameOf(p.side),
+        avatar: avatarOf(p.side),
+        metric: `擊沉 ${sunk}/${total} 艦 · 命中率 ${acc}%`,
+        highlight: p.side === winnerSide,
+      });
+    });
+    rows.sort((a, b) => a.rank - b.rank);
+  } else {
+    if (isDraw) {
+      subtitle = state.status === 'stalemate' ? '逼和！雙方無子可動平局' : '和局！雙方勢均力敵';
+    } else if (state.status === 'checkmate') {
+      subtitle = '將死對手，精彩完勝！';
+    } else if (state.resignedSides?.length) {
+      subtitle = '對手認輸，贏得本局勝利！';
+    } else {
+      subtitle = '對局結束，恭喜獲得本局勝利！';
+    }
+    players.forEach((p) => {
+      rows.push({
+        rank: isDraw ? 1 : (p.side === winnerSide ? 1 : 2),
+        side: p.side,
+        name: nameOf(p.side),
+        avatar: avatarOf(p.side),
+        metric: isDraw ? '和局' : (p.side === winnerSide ? '🏆 勝方' : (sideLabels[p.side] || '對弈結束')),
+        highlight: p.side === winnerSide,
+      });
+    });
+    rows.sort((a, b) => a.rank - b.rank);
+  }
+
+  return {
+    isDraw,
+    winnerSide,
+    winnerName: winnerSide !== null ? nameOf(winnerSide) : '平手和局',
+    winnerAvatar: winnerSide !== null ? avatarOf(winnerSide) : '🤝',
+    subtitle,
+    rows,
+    extraHtml,
+  };
+}
+
+export class RoomView {
+  constructor(root, gameMeta, handlers, options = {}) {
+    this.root = root;
+    this.gameMeta = gameMeta;
+    this.handlers = handlers;
+    this.isHiddenLocalTest = Boolean(gameMeta.hiddenInfoLocalTest);
+    this.allowLocalTest = Boolean(options.allowLocalTest);
+    // Default lobby mode: 'local' for board games, 'host' for hidden-hand games (unless ?localtest=1 or ?room=)
+    this.lobbyMode = options.initialRoomCode
+      ? 'join'
+      : (this.isHiddenLocalTest && !this.allowLocalTest ? 'host' : 'local');
+    this.draftJoinCode = String(options.initialRoomCode || '').toUpperCase();
+    this.draftJoinPassword = String(options.initialPassword || '');
+    this.draftHostPassword = '';
+    this.authError = '';
+    this.connectionState = 'idle';
+    this.connectionInfo = {};
+    this.lastRenderData = null;
+    this._wasEnded = false;
+    this._settlementDismissed = false;
+    this._isFullscreen = false;
+    this._fsMenuOpen = false;
+    this._fsChatOpen = false;
+    this._openHelpKey = null;
+    this._onDocHelpClose = (ev) => {
+      if (this._openHelpKey && !ev.target.closest('.rule-help-wrap')) {
+        this._openHelpKey = null;
+        if (this.lastRenderData?.roomPhase === 'lobby') this._renderLobby(this.lastRenderData);
+      }
+    };
+    document.addEventListener('click', this._onDocHelpClose);
+    this._onFsChange = () => {
+      if (!document.fullscreenElement && this._nativeFsActive) {
+        this._nativeFsActive = false;
+        this._setFullscreenClass(false);
+      }
+    };
+    this._nativeFsActive = false;
+    document.addEventListener('fullscreenchange', this._onFsChange);
+    this._renderShell();
+  }
+
+  _renderShell() {
+    this.root.innerHTML = `
+      <div class="room-layout" id="room-layout">
+        <section class="room-stage" id="room-stage">
+          <div class="stage-top">
+            <div class="stage-title-group">
+              <button type="button" class="btn btn-sm" id="back-portal-btn">← 大廳</button>
+              <h2>${escapeHtml(this.gameMeta.name)} <span class="muted stage-en">${escapeHtml(this.gameMeta.enName)}</span></h2>
+            </div>
+            <div class="row-inline stage-actions-wrap" id="stage-actions">
+              <button type="button" class="btn btn-sm" id="fullscreen-game-btn" style="display:none;" title="沉浸式全螢幕牌桌">⛶ 全螢幕</button>
+              <button type="button" class="btn btn-sm" id="lobby-settings-btn" style="display:none;">⚙️ 房間</button>
+              <button type="button" class="btn btn-sm" id="undo-game-btn" disabled>悔棋</button>
+              <button type="button" class="btn btn-sm btn-danger" id="resign-game-btn">認輸</button>
+              <button type="button" class="btn btn-sm" id="reset-game-btn">重開</button>
+            </div>
+          </div>
+
+          <div class="turn-banner" id="turn-banner">
+            <span id="turn-text">房間準備中</span>
+            <div class="row-inline" id="turn-right">
+              <span class="muted" id="turn-sub"></span>
+              <button type="button" class="btn btn-primary btn-sm" id="reopen-settlement-btn" style="display:none;">🏆 查看結算</button>
+            </div>
+          </div>
+
+          <div id="proposal-slot"></div>
+          <div id="spectator-banner-slot"></div>
+
+          <!-- Floating HUD shown ONLY in Fullscreen Immersive Mode -->
+          <div class="fs-floating-hud" id="fs-floating-hud" hidden>
+            <div class="fs-status-pill" id="fs-status-pill">
+              <span class="fs-status-dot" aria-hidden="true"></span>
+              <span id="fs-status-text">對局進行中</span>
+            </div>
+            <div class="fs-hud-actions">
+              <button type="button" class="fs-pill-btn" id="fs-menu-toggle" aria-label="展開快捷操作" title="對局選單">☰</button>
+              <button type="button" class="fs-pill-btn fs-exit-btn" id="fs-exit-btn" aria-label="退出全螢幕" title="退出全螢幕">✕</button>
+            </div>
+            <div class="fs-menu-popover" id="fs-menu-popover" hidden>
+              <button type="button" class="btn btn-sm" data-fs-act="undo" id="fs-undo-btn">↩️ 悔棋</button>
+              <button type="button" class="btn btn-sm" data-fs-act="chat" id="fs-chat-btn">💬 聊天室</button>
+              <button type="button" class="btn btn-sm" data-fs-act="reset">🔄 重新開局</button>
+              <button type="button" class="btn btn-sm btn-danger" data-fs-act="resign" id="fs-resign-btn">🏳️ 認輸</button>
+              <button type="button" class="btn btn-sm" data-fs-act="lobby" id="fs-lobby-btn">⚙️ 返回房間</button>
+              <button type="button" class="btn btn-primary btn-sm" data-fs-act="exit">⛶ 退出全螢幕</button>
+            </div>
+          </div>
+
+          <div id="lobby-mount" class="room-lobby-wrap"></div>
+          <div class="board-mount" id="board-mount"></div>
+          <div class="settlement-overlay" id="settlement-overlay" hidden></div>
+        </section>
+
+        <aside class="room-sidebar" id="room-sidebar">
+          <section class="panel" id="players-panel">
+            <h3 class="panel-title">
+              <span>對局玩家</span>
+              <span class="status-badge" id="conn-badge-players">本地遊戲</span>
+            </h3>
+            <div id="players-list"></div>
+            <div id="spectators-sidebar-slot"></div>
+          </section>
+
+          <section class="panel" id="p2p-status-panel" style="display:none;">
+            <h3 class="panel-title">
+              <span>連線房間</span>
+              <span class="status-badge" id="conn-badge">P2P</span>
+            </h3>
+            <div id="p2p-compact-info"></div>
+            <div id="spectators-compact-slot"></div>
+          </section>
+
+          <section class="panel" id="chat-panel">
+            <h3 class="panel-title">
+              <span>對局聊天室</span>
+              <button type="button" class="btn btn-sm fs-chat-close-btn" id="fs-chat-close-btn" hidden>✕</button>
+            </h3>
+            <div class="chat-log" id="chat-log">
+              <div class="muted" style="text-align:center;margin:auto;">連線後即可與對手或觀戰者即時傳訊</div>
+            </div>
+            <form class="row-inline" id="chat-form">
+              <input type="text" class="field-input" id="chat-input" placeholder="輸入訊息…" maxlength="200" />
+              <button type="submit" class="btn btn-primary btn-sm">送出</button>
+            </form>
+          </section>
+        </aside>
+      </div>
+    `;
+
+    this.layoutEl = this.root.querySelector('#room-layout');
+    this.sidebarEl = this.root.querySelector('#room-sidebar');
+    this.boardMount = this.root.querySelector('#board-mount');
+    this.lobbyMount = this.root.querySelector('#lobby-mount');
+    this.settlementEl = this.root.querySelector('#settlement-overlay');
+    this.fsHudEl = this.root.querySelector('#fs-floating-hud');
+    this.fsMenuEl = this.root.querySelector('#fs-menu-popover');
+    this.chatPanelEl = this.root.querySelector('#chat-panel');
+
+    this.root.querySelector('#back-portal-btn').addEventListener('click', () => this.handlers.onBack());
+    this.root.querySelector('#fullscreen-game-btn').addEventListener('click', () => this.toggleFullscreen());
+    this.root.querySelector('#lobby-settings-btn').addEventListener('click', () => this.handlers.onReturnLobby?.());
+    this.root.querySelector('#undo-game-btn').addEventListener('click', () => this.handlers.onUndo?.());
+    this.root.querySelector('#resign-game-btn').addEventListener('click', () => this.handlers.onResign?.());
+    this.root.querySelector('#reset-game-btn').addEventListener('click', () => this.handlers.onReset());
+    this.root.querySelector('#reopen-settlement-btn').addEventListener('click', () => {
+      this._settlementDismissed = false;
+      if (this.lastRenderData) this._renderSettlement(this.lastRenderData);
+    });
+
+    // Fullscreen floating HUD controls
+    this.root.querySelector('#fs-exit-btn').addEventListener('click', () => this.exitFullscreen());
+    this.root.querySelector('#fs-menu-toggle').addEventListener('click', () => {
+      this._fsMenuOpen = !this._fsMenuOpen;
+      this.fsMenuEl.hidden = !this._fsMenuOpen;
+    });
+    this.root.querySelector('#fs-chat-close-btn').addEventListener('click', () => {
+      this._fsChatOpen = false;
+      this.chatPanelEl.classList.remove('fs-chat-drawer-open');
+    });
+    this.fsMenuEl.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('button[data-fs-act]');
+      if (!btn) return;
+      const act = btn.dataset.fsAct;
+      this._fsMenuOpen = false;
+      this.fsMenuEl.hidden = true;
+      if (act === 'exit') this.exitFullscreen();
+      else if (act === 'undo') this.handlers.onUndo?.();
+      else if (act === 'reset') this.handlers.onReset?.();
+      else if (act === 'resign') this.handlers.onResign?.();
+      else if (act === 'lobby') {
+        this.exitFullscreen();
+        this.handlers.onReturnLobby?.();
+      } else if (act === 'chat') {
+        this._fsChatOpen = !this._fsChatOpen;
+        this.chatPanelEl.classList.toggle('fs-chat-drawer-open', this._fsChatOpen);
+      }
+    });
+
+    this.settlementEl.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('button[data-settlement-action]');
+      if (!btn) return;
+      const act = btn.dataset.settlementAction;
+      if (act === 'replay') {
+        this._settlementDismissed = false;
+        this.handlers.onReset?.();
+      } else if (act === 'inspect') {
+        this._settlementDismissed = true;
+        if (this.lastRenderData) this._renderSettlement(this.lastRenderData);
+      } else if (act === 'lobby') {
+        this._settlementDismissed = false;
+        this.exitFullscreen();
+        this.handlers.onReturnLobby?.();
+      } else if (act === 'portal') {
+        this.exitFullscreen();
+        this.handlers.onBack?.();
+      }
+    });
+
+    this.root.querySelector('#proposal-slot').addEventListener('click', (ev) => {
+      const btn = ev.target.closest('button[data-proposal-reply]');
+      if (!btn) return;
+      this.handlers.onRespondProposal?.(btn.dataset.proposalReply === 'accept');
+    });
+
+    this.root.querySelector('#p2p-compact-info').addEventListener('click', (ev) => {
+      const btn = ev.target.closest('button[data-p2p-act]');
+      if (!btn) return;
+      const act = btn.dataset.p2pAct;
+      if (act === 'copy-play') this._copyInviteUrl(false);
+      else if (act === 'copy-spec') this._copyInviteUrl(true);
+      else if (act === 'leave') this.handlers.onSwitchLocal?.();
+    });
+
+    this.lobbyMount.addEventListener('click', (ev) => this._onLobbyClick(ev));
+    this.lobbyMount.addEventListener('submit', (ev) => this._onLobbySubmit(ev));
+    this.lobbyMount.addEventListener('input', (ev) => {
+      if (ev.target.id === 'join-room-input') {
+        this.draftJoinCode = ev.target.value.toUpperCase();
+        this.authError = '';
+      } else if (ev.target.id === 'join-pwd-input') {
+        this.draftJoinPassword = ev.target.value;
+        this.authError = '';
+      } else if (ev.target.id === 'host-pwd-input') {
+        this.draftHostPassword = ev.target.value;
+      }
+    });
+    this.lobbyMount.addEventListener('change', (ev) => {
+      const nameInput = ev.target.closest('input[data-local-name-side]');
+      if (nameInput) {
+        this.handlers.onSetLocalName?.(Number(nameInput.dataset.localNameSide), nameInput.value);
+      } else if (ev.target.id === 'chk-join-spectate') {
+        this.handlers.onSetPreferredRole?.(ev.target.checked ? 'spectator' : 'player');
+      }
+    });
+
+    this.root.querySelector('#chat-form').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const input = this.root.querySelector('#chat-input');
+      if (input.value.trim()) {
+        this.handlers.onSendChat(input.value);
+        input.value = '';
+      }
+    });
+  }
+
+  _setFullscreenClass(active) {
+    this._isFullscreen = active;
+    document.body.classList.toggle('is-game-fullscreen', active);
+    if (this.fsHudEl) this.fsHudEl.hidden = !active;
+    const chatClose = this.root.querySelector('#fs-chat-close-btn');
+    if (chatClose) chatClose.hidden = !active;
+    if (!active) {
+      this._fsMenuOpen = false;
+      this._fsChatOpen = false;
+      if (this.fsMenuEl) this.fsMenuEl.hidden = true;
+      this.chatPanelEl?.classList.remove('fs-chat-drawer-open');
+    }
+    const fsBtn = this.root.querySelector('#fullscreen-game-btn');
+    if (fsBtn) fsBtn.textContent = active ? '✕ 退出全螢幕' : '⛶ 全螢幕';
+  }
+
+  async toggleFullscreen() {
+    if (this._isFullscreen) {
+      await this.exitFullscreen();
+    } else {
+      await this.enterFullscreen();
+    }
+  }
+
+  async enterFullscreen() {
+    this._setFullscreenClass(true);
+    try {
+      if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+        this._nativeFsActive = true;
+      }
+    } catch {
+      // iOS Safari or blocked fullscreen falls back gracefully to CSS immersive fullscreen
+    }
+  }
+
+  async exitFullscreen() {
+    this._setFullscreenClass(false);
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        this._nativeFsActive = false;
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen exit errors
+    }
+  }
+
+  onAuthRejected(reason) {
+    this.lobbyMode = 'join';
+    this.authError = reason || '房間密碼錯誤，請重新輸入';
+    if (this.lastRenderData) this._renderLobby(this.lastRenderData);
+    const pwdInput = this.lobbyMount.querySelector('#join-pwd-input');
+    if (pwdInput) {
+      pwdInput.focus();
+      pwdInput.select();
+    }
+  }
+
+  selectLobbyMode(mode) {
+    this.lobbyMode = mode;
+    if (this.lastRenderData?.roomPhase === 'lobby') {
+      this._renderLobby(this.lastRenderData);
+    }
+  }
+
+  // Backward-compatible alias for main.js / invite links
+  selectP2pTab(tab) {
+    if (tab === 'room') this.selectLobbyMode('join');
+    else if (tab === 'local') this.selectLobbyMode('local');
+  }
+
+  _onLobbySubmit(ev) {
+    if (ev.target.id === 'join-room-form') {
+      ev.preventDefault();
+      const code = (this.lobbyMount.querySelector('#join-room-input')?.value || '').trim().toUpperCase();
+      const pwd = (this.lobbyMount.querySelector('#join-pwd-input')?.value || '').trim();
+      const asSpec = Boolean(this.lobbyMount.querySelector('#chk-join-spectate')?.checked);
+      if (!code) {
+        showToast('請輸入房間 ID', 'warn');
+        this.lobbyMount.querySelector('#join-room-input')?.focus();
+        return;
+      }
+      this.draftJoinCode = code;
+      this.draftJoinPassword = pwd;
+      this.authError = '';
+      this.handlers.onSetPreferredRole?.(asSpec ? 'spectator' : 'player');
+      this.handlers.onJoinRoom?.(code, pwd, asSpec);
+    } else if (ev.target.id === 'host-room-form') {
+      ev.preventDefault();
+      const pwd = (this.lobbyMount.querySelector('#host-pwd-input')?.value || '').trim();
+      this.draftHostPassword = pwd;
+      this.handlers.onHostRoom?.(pwd);
+    }
+  }
+
+  _onLobbyClick(ev) {
+    const data = this.lastRenderData;
+    if (!data) return;
+
+    const helpBtn = ev.target.closest('button[data-rule-help-key]');
+    if (helpBtn) {
+      ev.stopPropagation();
+      const key = helpBtn.dataset.ruleHelpKey;
+      this._openHelpKey = this._openHelpKey === key ? null : key;
+      this._renderLobby(data);
+      return;
+    }
+
+    const modeBtn = ev.target.closest('button[data-lobby-mode]');
+    if (modeBtn) {
+      this.lobbyMode = modeBtn.dataset.lobbyMode;
+      this.authError = '';
+      this._renderLobby(data);
+      if (this.lobbyMode === 'join') {
+        this.lobbyMount.querySelector('#join-room-input')?.focus();
+      }
+      return;
+    }
+
+    const segBtn = ev.target.closest('button[data-opt-key][data-opt-val]');
+    if (segBtn) {
+      const key = segBtn.dataset.optKey;
+      const raw = segBtn.dataset.optVal;
+      const val = segBtn.dataset.optType === 'number' ? Number(raw) : raw;
+      this.handlers.onUpdateRoomOptions?.({ [key]: val });
+      return;
+    }
+
+    const toggleBtn = ev.target.closest('button[data-opt-toggle]');
+    if (toggleBtn) {
+      const key = toggleBtn.dataset.optToggle;
+      const cur = Boolean(data.roomOptions?.[key]);
+      this.handlers.onUpdateRoomOptions?.({ [key]: !cur });
+      return;
+    }
+
+    const actionBtn = ev.target.closest('button[data-lobby-action]');
+    if (!actionBtn) return;
+    const act = actionBtn.dataset.lobbyAction;
+
+    if (act === 'start') {
+      this.handlers.onStartMatch?.();
+    } else if (act === 'toggle-ready') {
+      this.handlers.onToggleReady?.(!data.myReady);
+    } else if (act === 'switch-player') {
+      this.handlers.onSwitchRole?.('player');
+    } else if (act === 'switch-spectator') {
+      this.handlers.onSwitchRole?.('spectator');
+    } else if (act === 'copy-play-url') {
+      this._copyInviteUrl(false);
+    } else if (act === 'copy-spectate-url') {
+      this._copyInviteUrl(true);
+    } else if (act === 'leave-room') {
+      this.handlers.onSwitchLocal?.();
+    } else if (act === 'bc-host' || act === 'bc-guest') {
+      const code = (this.lobbyMount.querySelector('#bc-code-input')?.value || 'TEST01').trim();
+      const asSpec = act === 'bc-guest' && Boolean(this.lobbyMount.querySelector('#chk-bc-spectate')?.checked);
+      this.handlers.onSetPreferredRole?.(asSpec ? 'spectator' : 'player');
+      this.handlers.onConnectBroadcast?.(code, act === 'bc-host' ? 'host' : 'guest');
+    } else if (act === 'manual-offer') {
+      const out = this.lobbyMount.querySelector('#manual-local-code');
+      if (out) out.value = '正在蒐集連線候選位址…';
+      this.handlers.onCreateManualOffer?.()
+        .then((code) => {
+          if (out) out.value = code;
+          showToast('邀請碼已產生，請複製傳給朋友', 'ok');
+        })
+        .catch((err) => {
+          if (out) out.value = '';
+          showToast(err.message || '產生失敗', 'warn');
+        });
+    } else if (act === 'manual-answer') {
+      const out = this.lobbyMount.querySelector('#manual-local-code');
+      const rem = (this.lobbyMount.querySelector('#manual-remote-code')?.value || '').trim();
+      if (!rem) return showToast('請先貼上房主邀請碼', 'warn');
+      if (out) out.value = '正在產生回應碼…';
+      this.handlers.onAcceptManualOffer?.(rem)
+        .then((code) => {
+          if (out) out.value = code;
+          showToast('回應碼已產生，請回傳給房主！', 'ok');
+        })
+        .catch((err) => {
+          if (out) out.value = '';
+          showToast(err.message || '解析失敗', 'warn');
+        });
+    } else if (act === 'manual-connect') {
+      const rem = (this.lobbyMount.querySelector('#manual-remote-code')?.value || '').trim();
+      if (!rem) return showToast('請先貼上訪客回應碼', 'warn');
+      this.handlers.onAcceptManualAnswer?.(rem)
+        .then(() => showToast('正在建立直連通道…', 'info'))
+        .catch((err) => showToast(err.message || '套用失敗', 'warn'));
+    } else if (act === 'manual-copy') {
+      const out = this.lobbyMount.querySelector('#manual-local-code');
+      if (out?.value) {
+        navigator.clipboard?.writeText(out.value).then(() => showToast('已複製代碼', 'ok')).catch(() => out.select());
+      }
+    }
+  }
+
+  async _copyInviteUrl(asSpectator = false) {
+    const code = this.connectionInfo.roomCode;
+    if (!code) return;
+    const url = `${window.location.origin}${window.location.pathname}#/game/${this.gameMeta.id}?room=${code}${asSpectator ? '&spectate=1' : ''}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast(asSpectator ? '已複製觀戰邀請連結！' : '已複製參賽邀請連結！', 'ok');
+    } catch {
+      showToast(`連結：${url}`, 'info');
+    }
+  }
+
+  getBoardMount() {
+    return this.boardMount;
+  }
+
+  updateConnectionState(state, info = {}) {
+    this.connectionState = state;
+    this.connectionInfo = { ...this.connectionInfo, ...info };
+    const text = info.mode === 'local' ? '本地遊戲' : (STATE_LABELS[state] || state);
+    for (const sel of ['#conn-badge', '#conn-badge-players']) {
+      const badge = this.root.querySelector(sel);
+      if (badge) {
+        badge.className = `status-badge ${state}`;
+        badge.textContent = text;
+      }
+    }
+    if (info.message) showToast(info.message, state === 'error' ? 'warn' : 'info');
+    if (this.lastRenderData?.roomPhase === 'lobby') {
+      this._renderLobby(this.lastRenderData);
+    }
+  }
+
+  _renderSettingsControls(schema, roomOptions, canEdit, { includePlayerCount = true } = {}) {
+    const items = schema.filter((item) => includePlayerCount || item.key !== 'playerCount');
+    if (items.length === 0) {
+      return '';
+    }
+    return items.map((item) => {
+      if (item.dependsOn && !roomOptions[item.dependsOn]) return '';
+      const isSub = Boolean(item.dependsOn);
+      const isOpen = this._openHelpKey === item.key;
+      const helpHtml = item.description
+        ? `
+          <span class="rule-help-wrap ${isOpen ? 'is-open' : ''}">
+            <button type="button" class="rule-help-btn" data-rule-help-key="${escapeHtml(item.key)}" aria-label="${escapeHtml(item.label)} 規則說明" aria-expanded="${isOpen}">?</button>
+            <span class="rule-help-popover" role="tooltip">${escapeHtml(item.description)}</span>
+          </span>
+        `
+        : '';
+      const mobileDescHtml = item.description && isOpen
+        ? `<div class="rule-help-inline-detail">${escapeHtml(item.description)}</div>`
+        : '';
+
+      if (item.type === 'segmented') {
+        const cur = roomOptions[item.key];
+        return `
+          <div class="lobby-setting-row ${isSub ? 'is-sub-option' : ''}">
+            <span class="lobby-setting-label-wrap">
+              <span class="lobby-setting-label">${isSub ? '↳ ' : ''}${escapeHtml(item.label)}</span>
+              ${helpHtml}
+            </span>
+            <div class="segmented" role="group" aria-label="${escapeHtml(item.label)}">
+              ${item.options.map((opt) => `
+                <button type="button"
+                  class="${String(cur) === String(opt.value) ? 'active' : ''}"
+                  data-opt-key="${escapeHtml(item.key)}"
+                  data-opt-val="${escapeHtml(opt.value)}"
+                  data-opt-type="${typeof opt.value}"
+                  ${canEdit ? '' : 'disabled'}>
+                  ${escapeHtml(opt.label)}
+                </button>
+              `).join('')}
+            </div>
+            ${mobileDescHtml}
+          </div>
+        `;
+      }
+      if (item.type === 'toggle') {
+        const enabled = Boolean(roomOptions[item.key]);
+        return `
+          <div class="lobby-setting-row ${isSub ? 'is-sub-option' : ''}">
+            <span class="lobby-setting-label-wrap">
+              <span class="lobby-setting-label">${isSub ? '↳ ' : ''}${escapeHtml(item.label)}</span>
+              ${helpHtml}
+            </span>
+            <button type="button"
+              class="btn btn-sm ${enabled ? 'btn-primary' : ''}"
+              data-opt-toggle="${escapeHtml(item.key)}"
+              ${canEdit ? '' : 'disabled'}>
+              ${enabled ? '✓ 已開啟' : '✕ 關閉'}
+            </button>
+            ${mobileDescHtml}
+          </div>
+        `;
+      }
+      return '';
+    }).join('');
+  }
+
+  _renderSettlement(data) {
+    const { state, players = [], roomPhase = 'playing', transportMode, transportRole } = data;
+    const isLobby = roomPhase === 'lobby';
+    const isEnded = !isLobby && state.winner !== null && state.winner !== undefined;
+    const reopenBtn = this.root.querySelector('#reopen-settlement-btn');
+
+    if (!isEnded) {
+      this.settlementEl.hidden = true;
+      this.settlementEl.innerHTML = '';
+      if (reopenBtn) reopenBtn.style.display = 'none';
+      return;
+    }
+
+    if (this._settlementDismissed) {
+      this.settlementEl.hidden = true;
+      if (reopenBtn) reopenBtn.style.display = '';
+      return;
+    }
+
+    if (reopenBtn) reopenBtn.style.display = 'none';
+    const playerCount = state.playerCount || players.length || 2;
+    const sideLabels = state.sideLabels || this.gameMeta.sideLabels || Array.from({ length: playerCount }, (_, i) => `座位 ${i + 1}`);
+    const info = buildSettlementData(this.gameMeta.id, state, players, sideLabels);
+    const canReturnLobby = transportMode === 'local' || transportRole === 'host';
+    const rankIcons = ['🥇', '🥈', '🥉'];
+
+    this.settlementEl.innerHTML = `
+      <div class="settlement-card anim-cutscene-in" role="dialog" aria-modal="true" aria-label="本局結算畫面">
+        <div class="settlement-hero ${info.isDraw ? 'is-draw' : 'is-win'}">
+          <div class="settlement-trophy" aria-hidden="true">${info.isDraw ? '🤝' : '🏆'}</div>
+          <div class="settlement-kicker">${escapeHtml(this.gameMeta.name)} · 對局結算</div>
+          <h3 class="settlement-title">
+            <span class="settlement-winner-avatar">${escapeHtml(info.winnerAvatar)}</span>
+            <span>${info.isDraw ? '平局和棋！' : `${escapeHtml(info.winnerName)} 獲勝！`}</span>
+          </h3>
+          <p class="settlement-subtitle">${escapeHtml(info.subtitle)}</p>
+          ${info.extraHtml}
+        </div>
+
+        <div class="settlement-standings">
+          ${info.rows.map((r) => `
+            <div class="settlement-row ${r.highlight ? 'is-winner' : ''}">
+              <div class="settlement-row-left">
+                <span class="settlement-rank">${rankIcons[r.rank - 1] || `#${r.rank}`}</span>
+                <span class="settlement-row-avatar">${escapeHtml(r.avatar)}</span>
+                <span class="settlement-row-name">${escapeHtml(r.name)}</span>
+              </div>
+              <span class="settlement-row-metric">${escapeHtml(r.metric)}</span>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="settlement-actions">
+          <button type="button" class="btn btn-primary settlement-main-btn" data-settlement-action="replay">🔄 再來一局</button>
+          <button type="button" class="btn" data-settlement-action="inspect">🔍 檢視最終盤面</button>
+          ${canReturnLobby ? '<button type="button" class="btn" data-settlement-action="lobby">⚙️ 房間設定</button>' : ''}
+          <button type="button" class="btn" data-settlement-action="portal">🏠 返回大廳</button>
+        </div>
+      </div>
+    `;
+    this.settlementEl.hidden = false;
+  }
+
+  _renderLobby(data) {
+    const {
+      players = [],
+      spectators = [],
+      localSide,
+      roomOptions = {},
+      roomHasPassword = false,
+      canStart,
+      startBlockReason,
+      myReady,
+      openSeatsCount,
+      settingsNotice,
+      transportMode,
+      transportRole,
+      preferredJoinRole,
+    } = data;
+
+    const isLocal = transportMode === 'local';
+    const isHost = transportRole === 'host';
+    const isGuest = transportRole === 'guest';
+    const isSpectator = localSide === -1;
+    const schema = this.gameMeta.settingsSchema || [];
+    const sideLabels = this.gameMeta.sideLabels || [];
+    const code = this.connectionInfo.roomCode || '';
+
+    // -------- CASE 1: Already connected / hosting a P2P room -> Clean Waiting Room --------
+    if (!isLocal) {
+      const canEditSettings = isHost;
+      const settingsHtml = this._renderSettingsControls(schema, roomOptions, canEditSettings, { includePlayerCount: true });
+
+      const memberRowsHtml = players.map((p, idx) => {
+        const roleTag = sideLabels[idx] || `座位 ${idx + 1}`;
+        let readyPill = '';
+        if (!p.isConnected) readyPill = '<span class="lobby-ready-pill waiting">⏳ 等待加入</span>';
+        else if (idx === 0) readyPill = '<span class="lobby-ready-pill host">👑 房主</span>';
+        else if (p.ready) readyPill = '<span class="lobby-ready-pill ok">✅ 已準備</span>';
+        else readyPill = '<span class="lobby-ready-pill pending">⏳ 未準備</span>';
+
+        return `
+          <div class="lobby-member-row ${p.isConnected ? '' : 'empty'}">
+            <div class="lobby-member-left">
+              <span class="lobby-member-avatar">${escapeHtml(p.avatar)}</span>
+              <div style="min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="lobby-member-name">${escapeHtml(p.nickname)}${p.isSelf ? ' <span class="muted">(你)</span>' : ''}</span>
+                <span class="tag">${escapeHtml(roleTag)}</span>
+              </div>
+            </div>
+            ${readyPill}
+          </div>
+        `;
+      }).join('');
+
+      const spectatorsHtml = spectators.length > 0
+        ? `<div class="lobby-spec-list">${spectators.map((sp) => `<span class="tag">👁️ ${escapeHtml(sp.avatar)} ${escapeHtml(sp.nickname)}</span>`).join('')}</div>`
+        : '<div class="muted">目前無觀戰者</div>';
+
+      let footerHtml = '';
+      if (settingsNotice && isGuest && !isSpectator && !myReady) {
+        footerHtml += `<div class="lobby-notice">🔔 ${escapeHtml(settingsNotice)}</div>`;
+      }
+      if (isHost) {
+        footerHtml += `
+          <button type="button" class="btn btn-primary lobby-cta-btn" data-lobby-action="start" ${canStart ? '' : 'disabled'}>
+            ${canStart ? '🚀 開始遊戲 (Start)' : `⏳ ${escapeHtml(startBlockReason || '等待所有參賽玩家準備…')}`}
+          </button>
+        `;
+      } else if (isSpectator) {
+        footerHtml += `
+          <div class="lobby-spec-wait">👁️ 目前為觀戰席，房主開始後將自動同步畫面</div>
+        `;
+      } else {
+        footerHtml += `
+          <button type="button" class="btn ${myReady ? 'lobby-ready-done' : 'btn-primary'} lobby-cta-btn" data-lobby-action="toggle-ready">
+            ${myReady ? '✅ 已準備（點擊取消）' : '⚡ 準備 (Ready)'}
+          </button>
+        `;
+      }
+
+      this.lobbyMount.innerHTML = `
+        <div class="room-lobby-panel">
+          <div class="lobby-card">
+            <div class="lobby-card-head">
+              <div class="row-inline" style="flex-wrap:wrap;">
+                <span>🌐 房間 ${code ? `<code class="room-code-chip">${escapeHtml(code)}</code>` : '連線中'}</span>
+                ${roomHasPassword ? '<span class="tag">🔒 已設密碼</span>' : ''}
+              </div>
+              <div class="row-inline" style="flex-wrap:wrap;">
+                ${code ? `
+                  <button type="button" class="btn btn-sm" data-lobby-action="copy-play-url">📋 複製連結</button>
+                  <button type="button" class="btn btn-sm" data-lobby-action="copy-spectate-url">👁️ 觀戰連結</button>
+                ` : ''}
+                <button type="button" class="btn btn-sm btn-danger" data-lobby-action="leave-room">🚪 離開房間</button>
+              </div>
+            </div>
+            ${isGuest ? `
+              <div class="lobby-role-bar">
+                <span>${isSpectator ? '👁️ 目前身分：觀戰者' : `🎮 座位：${escapeHtml(sideLabels[localSide] || `座位 ${localSide + 1}`)}`}</span>
+                ${isSpectator
+                  ? `<button type="button" class="btn btn-primary btn-sm" data-lobby-action="switch-player" ${openSeatsCount > 0 ? '' : 'disabled'}>🎮 切換參賽${openSeatsCount > 0 ? '' : '（已滿）'}</button>`
+                  : '<button type="button" class="btn btn-sm" data-lobby-action="switch-spectator">👁️ 切換觀戰</button>'}
+              </div>
+            ` : ''}
+          </div>
+
+          ${settingsHtml ? `
+            <div class="lobby-card">
+              <div class="lobby-card-head">
+                <span>⚙️ 房間人數與規則</span>
+                ${!canEditSettings ? '<span class="tag">🔒 僅房主可調整</span>' : ''}
+              </div>
+              <div class="lobby-settings-body">${settingsHtml}</div>
+            </div>
+          ` : ''}
+
+          <div class="lobby-card">
+            <div class="lobby-card-head">
+              <span>👥 成員與準備狀態</span>
+              <span class="tag">${players.filter((p) => p.isConnected).length} / ${players.length} 參賽${spectators.length ? ` · ${spectators.length} 觀戰` : ''}</span>
+            </div>
+            <div class="lobby-members-list">${memberRowsHtml}</div>
+            <div class="lobby-spec-section">
+              <div class="lobby-spec-title">👁️ 觀戰席</div>
+              ${spectatorsHtml}
+            </div>
+          </div>
+
+          <div class="lobby-footer">${footerHtml}</div>
+        </div>
+      `;
+      return;
+    }
+
+    // -------- CASE 2: Pre-room Mode Selector (本地遊戲 / 開設房間 / 加入房間 + 低調本地測試) --------
+    const modeTabsHtml = this.isHiddenLocalTest
+      ? `
+        <div class="lobby-mode-tabs cols-2" role="tablist" aria-label="開房模式選擇">
+          <button type="button" role="tab" aria-selected="${this.lobbyMode === 'host'}" class="lobby-mode-tab ${this.lobbyMode === 'host' ? 'active' : ''}" data-lobby-mode="host">
+            <span class="mode-tab-icon">🌐</span>
+            <span class="mode-tab-title">開設房間</span>
+            <span class="mode-tab-desc">設定人數與規則</span>
+          </button>
+          <button type="button" role="tab" aria-selected="${this.lobbyMode === 'join'}" class="lobby-mode-tab ${this.lobbyMode === 'join' ? 'active' : ''}" data-lobby-mode="join">
+            <span class="mode-tab-icon">🔑</span>
+            <span class="mode-tab-title">加入房間</span>
+            <span class="mode-tab-desc">輸入房號立即就緒</span>
+          </button>
+        </div>
+      `
+      : `
+        <div class="lobby-mode-tabs cols-3" role="tablist" aria-label="遊戲模式選擇">
+          <button type="button" role="tab" aria-selected="${this.lobbyMode === 'local'}" class="lobby-mode-tab ${this.lobbyMode === 'local' ? 'active' : ''}" data-lobby-mode="local">
+            <span class="mode-tab-icon">🏠</span>
+            <span class="mode-tab-title">本地遊戲</span>
+            <span class="mode-tab-desc">單裝置平板對弈</span>
+          </button>
+          <button type="button" role="tab" aria-selected="${this.lobbyMode === 'host'}" class="lobby-mode-tab ${this.lobbyMode === 'host' ? 'active' : ''}" data-lobby-mode="host">
+            <span class="mode-tab-icon">🌐</span>
+            <span class="mode-tab-title">開設房間</span>
+            <span class="mode-tab-desc">P2P 連線邀請</span>
+          </button>
+          <button type="button" role="tab" aria-selected="${this.lobbyMode === 'join'}" class="lobby-mode-tab ${this.lobbyMode === 'join' ? 'active' : ''}" data-lobby-mode="join">
+            <span class="mode-tab-icon">🔑</span>
+            <span class="mode-tab-title">加入房間</span>
+            <span class="mode-tab-desc">輸入房號加入</span>
+          </button>
+        </div>
+      `;
+
+    let bodyHtml = '';
+
+    if (this.lobbyMode === 'local') {
+      const settingsHtml = this._renderSettingsControls(schema, roomOptions, true, { includePlayerCount: true });
+      const memberRowsHtml = players.map((p, idx) => {
+        const roleTag = sideLabels[idx] || `座位 ${idx + 1}`;
+        const nameControl = idx > 0
+          ? `<input type="text" class="lobby-name-input" data-local-name-side="${idx}" value="${escapeHtml(p.nickname)}" maxlength="16" aria-label="設定座位 ${idx + 1} 名稱" />`
+          : `<span class="lobby-member-name">${escapeHtml(p.nickname)} <span class="muted">(你)</span></span>`;
+        return `
+          <div class="lobby-member-row">
+            <div class="lobby-member-left">
+              <span class="lobby-member-avatar">${escapeHtml(p.avatar)}</span>
+              <div style="min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                ${nameControl}
+                <span class="tag">${escapeHtml(roleTag)}</span>
+              </div>
+            </div>
+            <span class="lobby-ready-pill ok">✓ 就緒</span>
+          </div>
+        `;
+      }).join('');
+
+      bodyHtml = `
+        ${this.isHiddenLocalTest ? `
+          <div class="lobby-notice">🛠️ 本地測試模式（單裝置多視角模擬）。正式遊玩建議使用「開設房間／加入房間」各自看自己的牌面。</div>
+        ` : ''}
+        ${settingsHtml ? `
+          <div class="lobby-card">
+            <div class="lobby-card-head"><span>⚙️ 對局設定</span></div>
+            <div class="lobby-settings-body">${settingsHtml}</div>
+          </div>
+        ` : ''}
+        <div class="lobby-card">
+          <div class="lobby-card-head">
+            <span>👥 ${this.isHiddenLocalTest ? '本地測試座位' : '單裝置玩家'}</span>
+            <span class="tag">${players.length} 人</span>
+          </div>
+          <div class="lobby-members-list">${memberRowsHtml}</div>
+        </div>
+        <div class="lobby-footer">
+          <button type="button" class="btn btn-primary lobby-cta-btn" data-lobby-action="start">
+            ${this.isHiddenLocalTest ? '🛠️ 開始本地測試' : '🚀 開始本地遊戲'}
+          </button>
+        </div>
+      `;
+    } else if (this.lobbyMode === 'host') {
+      const settingsHtml = this._renderSettingsControls(schema, roomOptions, true, { includePlayerCount: true });
+      bodyHtml = `
+        <form id="host-room-form" class="room-lobby-panel" style="gap:12px;">
+          <div class="lobby-card">
+            <div class="lobby-card-head"><span>⚙️ 房間設定（決定人數與規則）</span></div>
+            <div class="lobby-settings-body">
+              ${settingsHtml || `<div class="muted">${escapeHtml(this.gameMeta.summary)}</div>`}
+              <div class="lobby-setting-row">
+                <label class="lobby-setting-label" for="host-pwd-input">🔒 房間密碼（可選）</label>
+                <input
+                  type="text"
+                  class="field-input lobby-pwd-input"
+                  id="host-pwd-input"
+                  placeholder="留空代表免密碼"
+                  maxlength="24"
+                  value="${escapeHtml(this.draftHostPassword)}"
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div class="lobby-footer">
+            <button type="submit" class="btn btn-primary lobby-cta-btn">
+              🌐 建立房間並產生邀請房號
+            </button>
+          </div>
+        </form>
+      `;
+    } else {
+      // 'join' mode: ID + Password (optional) + Enter -> Ready!
+      bodyHtml = `
+        <form id="join-room-form" class="lobby-card">
+          <div class="lobby-card-head"><span>🔑 加入好友房間</span></div>
+          <div class="lobby-form-grid">
+            <label class="lobby-field-label">
+              <span>房間 ID</span>
+              <input
+                type="text"
+                class="field-input lobby-code-input"
+                id="join-room-input"
+                placeholder="輸入 6 碼房號（例如 AB3K9P）"
+                maxlength="12"
+                value="${escapeHtml(this.draftJoinCode)}"
+                autocomplete="off"
+                required
+              />
+            </label>
+            <label class="lobby-field-label">
+              <span>房間密碼 <span class="muted">（可選）</span></span>
+              <input
+                type="password"
+                class="field-input"
+                id="join-pwd-input"
+                placeholder="無密碼直接留空按 Enter"
+                maxlength="24"
+                value="${escapeHtml(this.draftJoinPassword)}"
+                autocomplete="off"
+              />
+            </label>
+          </div>
+          ${this.authError ? `<div class="lobby-error">⚠️ ${escapeHtml(this.authError)}</div>` : ''}
+          <label class="lobby-checkbox">
+            <input type="checkbox" id="chk-join-spectate" ${preferredJoinRole === 'spectator' ? 'checked' : ''} />
+            <span>👁️ 先以觀戰身分加入（進房後可切換參賽）</span>
+          </label>
+          <button type="submit" class="btn btn-primary lobby-cta-btn">
+            🚀 加入房間（按 Enter 進入準備）
+          </button>
+        </form>
+      `;
+    }
+
+    // Subtle footer links: hidden local test for card/fog games + collapsed advanced fallback
+    const localTestTrigger = this.isHiddenLocalTest && this.lobbyMode !== 'local'
+      ? `<button type="button" class="subtle-text-btn" data-lobby-mode="local">🛠️ 本地測試（單裝置模擬，亦可透過 ?localtest=1 進入）</button>`
+      : '';
+
+    const advancedFallback = `
+      <details class="lobby-advanced">
+        <summary>進階連線工具（同分頁測試／免伺服器手動 WebRTC）</summary>
+        <div class="lobby-advanced-body">
+          <div class="lobby-adv-block">
+            <div class="muted" style="font-weight:700;margin-bottom:6px;">同瀏覽器多分頁測試</div>
+            <div class="row-inline" style="flex-wrap:wrap;">
+              <input type="text" class="field-input" id="bc-code-input" value="TEST01" maxlength="12" style="flex:1;min-width:110px;" />
+              <button type="button" class="btn btn-sm btn-primary" data-lobby-action="bc-host">當房主</button>
+              <button type="button" class="btn btn-sm" data-lobby-action="bc-guest">當訪客</button>
+            </div>
+            <label class="lobby-checkbox" style="margin-top:6px;">
+              <input type="checkbox" id="chk-bc-spectate" ${preferredJoinRole === 'spectator' ? 'checked' : ''} />
+              <span>以觀戰身分加入分頁測試</span>
+            </label>
+          </div>
+          <div class="lobby-adv-block">
+            <div class="muted" style="font-weight:700;margin-bottom:6px;">免伺服器手動 WebRTC Offer/Answer</div>
+            <div class="row-inline" style="flex-wrap:wrap;margin-bottom:6px;">
+              <button type="button" class="btn btn-sm" data-lobby-action="manual-offer">1. 產生邀請碼</button>
+              <button type="button" class="btn btn-sm" data-lobby-action="manual-answer">2. 貼入並回傳</button>
+              <button type="button" class="btn btn-sm" data-lobby-action="manual-copy">複製代碼</button>
+            </div>
+            <textarea class="field-textarea" id="manual-local-code" placeholder="產生的代碼顯示於此" readonly></textarea>
+            <textarea class="field-textarea" id="manual-remote-code" placeholder="貼上對方代碼" style="margin-top:6px;"></textarea>
+            <button type="button" class="btn btn-sm btn-primary" data-lobby-action="manual-connect" style="margin-top:6px;">3. 房主套用回應碼連線</button>
+          </div>
+        </div>
+      </details>
+    `;
+
+    this.lobbyMount.innerHTML = `
+      <div class="room-lobby-panel">
+        ${modeTabsHtml}
+        ${bodyHtml}
+        <div class="lobby-subtle-footer">
+          ${localTestTrigger}
+          ${advancedFallback}
+        </div>
+      </div>
+    `;
+  }
+
+  renderState(data) {
+    this.lastRenderData = data;
+    const {
+      state,
+      localSide,
+      players = [],
+      spectators = [],
+      roomPhase = 'playing',
+      roomHasPassword = false,
+      transportMode,
+      transportRole,
+      transportState,
+      canUndo = false,
+      pendingProposal = null,
+    } = data;
+
+    const playerCount = state.playerCount || players.length || 2;
+    const sideLabels = state.sideLabels || this.gameMeta.sideLabels || Array.from({ length: playerCount }, (_, i) => `座位 ${i + 1}`);
+    const nameOf = (side) => players[side]?.nickname || sideLabels[side] || `座位 ${side + 1}`;
+
+    const banner = this.root.querySelector('#turn-banner');
+    const turnText = this.root.querySelector('#turn-text');
+    const turnSub = this.root.querySelector('#turn-sub');
+    const fsStatusText = this.root.querySelector('#fs-status-text');
+    const fsBtn = this.root.querySelector('#fullscreen-game-btn');
+    const lobbySettingsBtn = this.root.querySelector('#lobby-settings-btn');
+    const undoBtn = this.root.querySelector('#undo-game-btn');
+    const resignBtn = this.root.querySelector('#resign-game-btn');
+    const resetBtn = this.root.querySelector('#reset-game-btn');
+    const proposalSlot = this.root.querySelector('#proposal-slot');
+    const specBannerSlot = this.root.querySelector('#spectator-banner-slot');
+
+    const isLobby = roomPhase === 'lobby';
+    const isLocal = transportMode === 'local';
+    const isEnded = state.winner !== null && state.winner !== undefined;
+
+    if (isLobby && this._isFullscreen) {
+      this.exitFullscreen();
+    }
+
+    if (!isEnded || isLobby) {
+      this._wasEnded = false;
+      this._settlementDismissed = false;
+    } else if (!this._wasEnded) {
+      this._wasEnded = true;
+      this._settlementDismissed = false;
+    }
+
+    this.lobbyMount.style.display = isLobby ? '' : 'none';
+    this.boardMount.style.display = isLobby ? 'none' : '';
+    this._renderSettlement(data);
+
+    const canReturnLobby = !isLobby && (isLocal || transportRole === 'host');
+    if (fsBtn) fsBtn.style.display = isLobby ? 'none' : '';
+    if (lobbySettingsBtn) lobbySettingsBtn.style.display = canReturnLobby ? '' : 'none';
+    if (undoBtn) {
+      undoBtn.style.display = isLobby ? 'none' : '';
+      undoBtn.disabled = isLobby || !canUndo || Boolean(pendingProposal) || localSide === -1;
+      undoBtn.textContent = localSide === null ? '悔棋' : '請求悔棋';
+    }
+    if (resignBtn) {
+      resignBtn.style.display = isLobby ? 'none' : '';
+      resignBtn.disabled = isLobby || isEnded || localSide === -1;
+    }
+    if (resetBtn) resetBtn.style.display = isLobby ? 'none' : '';
+
+    // Sync fullscreen popover buttons
+    const fsUndo = this.root.querySelector('#fs-undo-btn');
+    const fsResign = this.root.querySelector('#fs-resign-btn');
+    const fsLobby = this.root.querySelector('#fs-lobby-btn');
+    const fsChat = this.root.querySelector('#fs-chat-btn');
+    if (fsUndo) fsUndo.disabled = isLobby || !canUndo || Boolean(pendingProposal) || localSide === -1;
+    if (fsResign) fsResign.disabled = isLobby || isEnded || localSide === -1;
+    if (fsLobby) fsLobby.style.display = canReturnLobby ? '' : 'none';
+    if (fsChat) fsChat.style.display = isLocal ? 'none' : '';
+
+    if (specBannerSlot) {
+      specBannerSlot.innerHTML = !isLobby && localSide === -1
+        ? '<div class="spectator-live-banner"><span>👁️ 目前為觀戰模式（即時同步對局畫面與計分）</span></div>'
+        : '';
+    }
+
+    if (isLobby) {
+      this._renderLobby(data);
+    }
+
+    if (proposalSlot) {
+      if (!pendingProposal || isLobby) {
+        proposalSlot.innerHTML = '';
+      } else {
+        const label = pendingProposal.kind === 'undo' ? '悔棋回到上一步' : '提前數子結算';
+        if (pendingProposal.direction === 'incoming') {
+          proposalSlot.innerHTML = `
+            <div class="proposal-banner">
+              <span>📩 對手請求「${label}」，是否同意？</span>
+              <div class="row-inline">
+                <button type="button" class="btn btn-primary btn-sm" data-proposal-reply="accept">同意</button>
+                <button type="button" class="btn btn-sm" data-proposal-reply="reject">拒絕</button>
+              </div>
+            </div>
+          `;
+        } else {
+          proposalSlot.innerHTML = `
+            <div class="proposal-banner">
+              <span>⏳ 已送出「${label}」請求，等待對手同意…</span>
+            </div>
+          `;
+        }
+      }
+    }
+
+    banner.className = 'turn-banner';
+    if (isLobby) {
+      turnText.textContent = isLocal ? '⚙️ 選擇模式與設定' : '🌐 連線房間等待大廳';
+      turnSub.textContent = isLocal
+        ? '選擇本地遊戲、開設房間或加入房間'
+        : '所有參賽玩家點擊準備後，由房主開始';
+    } else if (isEnded) {
+      banner.classList.add('winner');
+      turnText.textContent = state.winner === 'draw'
+        ? '和局！雙方平分秋色'
+        : `🏆 ${nameOf(state.winner)} 獲勝！`;
+      turnSub.textContent = '可點擊「重開」或「查看結算」';
+    } else if (state.phase === 'setup') {
+      turnText.textContent = this.gameMeta.id === 'battleship'
+        ? '⚓ 秘密佈艦階段：點擊船艦調整位置或隨機佈艦'
+        : '佈陣階段：點擊兩枚己方棋子可交換位置';
+      turnSub.textContent = `準備進度：${nameOf(0)}${state.ready?.[0] ? '✓' : '…'} / ${nameOf(1)}${state.ready?.[1] ? '✓' : '…'}`;
+    } else if (state.turnBannerText) {
+      const resolvedBanner = String(state.turnBannerText).replace(/玩家\s*(\d+)/g, (_, num) => nameOf(Number(num) - 1));
+      turnText.textContent = resolvedBanner;
+      turnSub.textContent = state.turnBannerSub || (localSide === -1 ? '觀戰模式' : '');
+    } else {
+      const currentName = nameOf(state.turn);
+      const isMyTurn = localSide === null || localSide === state.turn;
+      turnText.textContent = `輪到：${currentName}${state.inCheck || state.status === 'check' ? '（將軍！）' : ''}`;
+      if (state.inCheck || state.status === 'check') banner.classList.add('alert');
+      if (localSide === -1) {
+        turnSub.textContent = '觀戰模式';
+      } else {
+        turnSub.textContent = localSide === null
+          ? (playerCount > 2 ? `本地 ${playerCount} 人輪流` : '本地輪流操作')
+          : (isMyTurn ? '輪到你行動' : `等待 ${currentName}…`);
+      }
+    }
+
+    if (fsStatusText) {
+      fsStatusText.textContent = turnText.textContent;
+    }
+
+    // Sidebar visibility: clean and minimal — no redundant P2P tab switcher!
+    const playersPanel = this.root.querySelector('#players-panel');
+    const p2pStatusPanel = this.root.querySelector('#p2p-status-panel');
+    const hideSidebarPlayers = isLobby || Boolean(this.gameMeta.hasTableHud);
+    const showP2pStatus = !isLocal && !isLobby;
+    const showChat = !isLocal;
+    const showSidebar = !hideSidebarPlayers || showP2pStatus || showChat;
+
+    if (playersPanel) playersPanel.style.display = hideSidebarPlayers ? 'none' : '';
+    if (p2pStatusPanel) p2pStatusPanel.style.display = showP2pStatus ? '' : 'none';
+    if (this.chatPanelEl) this.chatPanelEl.style.display = showChat ? '' : 'none';
+    if (this.sidebarEl) this.sidebarEl.style.display = showSidebar ? '' : 'none';
+    this.layoutEl?.classList.toggle('single-column', !showSidebar);
+
+    if (showP2pStatus) {
+      const code = this.connectionInfo.roomCode || '';
+      const compact = this.root.querySelector('#p2p-compact-info');
+      if (compact) {
+        compact.innerHTML = `
+          <div style="display:flex;flex-direction:column;gap:8px;font-size:0.82rem;">
+            ${code ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;"><span>房號：<code class="room-code-chip">${escapeHtml(code)}</code></span>${roomHasPassword ? '<span class="tag">🔒 密碼</span>' : ''}</div>` : ''}
+            <div class="row-inline" style="flex-wrap:wrap;">
+              ${code ? `
+                <button type="button" class="btn btn-sm" data-p2p-act="copy-play" style="flex:1;">📋 連結</button>
+                <button type="button" class="btn btn-sm" data-p2p-act="copy-spec" style="flex:1;">👁️ 觀戰</button>
+              ` : ''}
+              <button type="button" class="btn btn-sm btn-danger" data-p2p-act="leave">離開</button>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    const playersList = this.root.querySelector('#players-list');
+    if (!hideSidebarPlayers && playersList) {
+      playersList.innerHTML = players.map((p) => {
+        const isResigned = state.resignedSides?.includes(p.side);
+        const isActive = !isLobby && state.winner === null && state.turn === p.side;
+        const scoreBadge = !isLobby ? extractPlayerScoreBadge(this.gameMeta.id, state, p.side) : null;
+        const readyText = sideLabels[p.side] || `座位 ${p.side + 1}`;
+
+        return `
+          <div class="player-row ${isActive ? 'active-turn' : ''}" style="${isResigned ? 'opacity:0.55;' : ''}">
+            ${scoreBadge ? `<span class="player-row-score tone-${scoreBadge.tone}">${escapeHtml(scoreBadge.text)}</span>` : ''}
+            <div class="player-info">
+              <span style="font-size:1.2rem;">${escapeHtml(p.avatar)}</span>
+              <div style="min-width:0;">
+                <div class="player-name">${escapeHtml(p.nickname)} ${p.isSelf ? '<span class="muted">(你)</span>' : ''}${isResigned ? ' <span class="muted">(棄)</span>' : ''}</div>
+                <div class="player-sub">${escapeHtml(readyText)}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    const spectatorsMarkup = spectators.length > 0
+      ? `
+        <div class="sidebar-spectators">
+          <div class="muted" style="font-weight:700;margin-bottom:6px;">👁️ 觀戰席 (${spectators.length})</div>
+          <div class="tag-list">
+            ${spectators.map((sp) => `<span class="tag">${escapeHtml(sp.avatar)} ${escapeHtml(sp.nickname)}</span>`).join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+    const specSidebar = this.root.querySelector('#spectators-sidebar-slot');
+    const specCompact = this.root.querySelector('#spectators-compact-slot');
+    if (specSidebar) specSidebar.innerHTML = hideSidebarPlayers ? '' : spectatorsMarkup;
+    if (specCompact) specCompact.innerHTML = hideSidebarPlayers && !isLobby ? spectatorsMarkup : '';
+
+    const connText = isLocal
+      ? (playerCount > 2 ? `本地 ${playerCount} 人` : '本地遊戲')
+      : (transportState === 'connected'
+        ? `P2P (${players.filter((p) => p.isConnected).length || 1}/${playerCount}人${spectators.length ? ` +${spectators.length}觀` : ''})`
+        : null);
+    if (connText) {
+      for (const sel of ['#conn-badge', '#conn-badge-players']) {
+        const badge = this.root.querySelector(sel);
+        if (badge) {
+          badge.className = isLocal ? 'status-badge' : 'status-badge connected';
+          badge.textContent = connText;
+        }
+      }
+    }
+  }
+
+  renderChat(messages) {
+    const log = this.root.querySelector('#chat-log');
+    if (!log || !messages.length) return;
+    log.innerHTML = messages.map((m) => `
+      <div class="chat-msg ${m.self ? 'self' : ''}">
+        <div class="chat-sender">${escapeHtml(m.avatar)} ${escapeHtml(m.nickname)}</div>
+        <div>${escapeHtml(m.text)}</div>
+      </div>
+    `).join('');
+    log.scrollTop = log.scrollHeight;
+  }
+
+  notify(msg, tone = 'info') {
+    showToast(msg, tone);
+  }
+
+  destroy() {
+    document.removeEventListener('fullscreenchange', this._onFsChange);
+    document.removeEventListener('click', this._onDocHelpClose);
+    this.exitFullscreen();
+    this.root.innerHTML = '';
+  }
+}

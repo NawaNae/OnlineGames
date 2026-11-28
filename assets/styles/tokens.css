@@ -1,0 +1,273 @@
+/* ==========================================================================
+   Design Tokens: 60-30-10 Harmony × (Light / Dark) × (Tactile / Minimal)
+   ========================================================================== */
+
+:root {
+  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+  --font-serif: "Noto Serif TC", "Songti TC", "PMingLiU", Georgia, serif;
+  --font-calligraphy: "LXGW WenKai TC", "DFKai-SB", "BiauKai", "標楷體", "STKaiti", "KaiTi", "Noto Serif TC", serif;
+  --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-pill: 999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --transition-fast: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Light Mode (Default) */
+  --bg-page: #f5f3ee;
+  --bg-surface: #ffffff;
+  --bg-surface-2: #ede9e0;
+  --bg-header: rgba(255, 255, 255, 0.82);
+  --border-subtle: rgba(30, 27, 22, 0.11);
+  --border-strong: rgba(30, 27, 22, 0.22);
+
+  --text-primary: #1c1917;
+  --text-secondary: #57534e;
+  --text-muted: #78716c;
+
+  --accent: #b45309;
+  --accent-hover: #92400e;
+  --accent-soft: rgba(180, 83, 9, 0.12);
+  --accent-contrast: #ffffff;
+
+  --success: #15803d;
+  --success-soft: rgba(21, 128, 61, 0.14);
+  --danger: #b91c1c;
+  --danger-soft: rgba(185, 28, 28, 0.14);
+  --info: #1d4ed8;
+  --info-soft: rgba(29, 78, 216, 0.12);
+
+  --shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.06);
+  --shadow-md: 0 6px 20px rgba(28, 25, 23, 0.09);
+  --shadow-board: 0 14px 34px rgba(28, 25, 23, 0.2);
+
+  /* Organic Wood Grain SVG Noise Overlays (Zero External Assets) */
+  --wood-grain-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='w'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012 0.14' numOctaves='4' seed='7'/%3E%3CfeColorMatrix type='matrix' values='0.35 0 0 0 0.25  0.22 0 0 0 0.12  0.08 0 0 0 0.02  0 0 0 0.18 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)'/%3E%3C/svg%3E");
+  --wood-grain-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='r'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.01 0.11' numOctaves='4' seed='19'/%3E%3CfeColorMatrix type='matrix' values='0.28 0 0 0 0.14  0.12 0 0 0 0.04  0.06 0 0 0 0.02  0 0 0 0.26 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23r)'/%3E%3C/svg%3E");
+
+  /* Tactile Tabletop Board Tokens (Light) */
+  --board-wood-bg:
+    var(--wood-grain-light),
+    radial-gradient(ellipse at 28% 22%, rgba(255, 245, 220, 0.32), transparent 58%),
+    linear-gradient(145deg, #e7c894 0%, #d9b174 52%, #cca061 100%);
+  --svg-wood-fill: #dfb97c;
+  --board-wood-frame: #7c4a21;
+  --board-grid-line: #4a2e16;
+  --board-felt-bg: linear-gradient(145deg, #2b5944 0%, #204635 100%);
+  --svg-felt-fill: #25503c;
+
+  /* Rosewood + Antique Gold + Turned Maple/Ash Wood (Xiangqi & Banqi Tactile) */
+  --xq-frame-bg: linear-gradient(145deg, #4b1f15 0%, #2d100a 55%, #1d0905 100%);
+  --xq-board-bg:
+    var(--wood-grain-dark),
+    radial-gradient(ellipse at 32% 24%, #5d291c 0%, #3d1810 56%, #290e08 100%);
+  --xq-grid-line: #dfc073;
+  --xq-river-text: #e6c97f;
+  --svg-rosewood-fill: #3e1911;
+  --svg-gold-line: #dfc073;
+
+  --piece-wood-bg:
+    var(--wood-grain-light),
+    radial-gradient(circle at 34% 28%, #f8e9cc 0%, #ebd0a0 52%, #d5ae74 84%, #b8894f 100%);
+  --piece-wood-edge: #9b6c39;
+  --piece-wood-edge-deep: #6b451e;
+  --svg-piece-fill: #f0d7ac;
+  --piece-wood-back:
+    var(--wood-grain-light),
+    radial-gradient(circle at 34% 28%, #e2be8a 0%, #c4975c 58%, #976834 100%);
+  --svg-piece-back-fill: #b9884c;
+  --piece-red: #a91818;
+  --piece-black: #18130f;
+  --piece-shadow:
+    0 3px 0 var(--piece-wood-edge),
+    0 5px 0 var(--piece-wood-edge-deep),
+    0 8px 14px rgba(0, 0, 0, 0.55),
+    inset 0 2px 3px rgba(255, 250, 236, 0.72),
+    inset 0 -2px 3px rgba(105, 65, 24, 0.38);
+
+  /* Chess Wood & Stone Material Tokens */
+  --chess-light: #efd8b4;
+  --chess-dark: #9c683e;
+  --ch-wood-frame: linear-gradient(145deg, #5a341a 0%, #3b200e 100%);
+  --ch-wood-light:
+    var(--wood-grain-light),
+    linear-gradient(135deg, #f5e2bf 0%, #e7c998 100%);
+  --ch-wood-dark:
+    var(--wood-grain-dark),
+    linear-gradient(135deg, #a66f42 0%, #86542e 100%);
+  --ch-stone-frame: linear-gradient(145deg, #3f4752 0%, #232931 100%);
+  --ch-stone-light:
+    radial-gradient(ellipse at 25% 30%, rgba(255, 255, 255, 0.65), transparent 60%),
+    linear-gradient(125deg, #efeeea 0%, #dedcd5 52%, #d4d3ce 100%);
+  --ch-stone-dark:
+    radial-gradient(ellipse at 70% 25%, rgba(255, 255, 255, 0.09), transparent 55%),
+    linear-gradient(135deg, #626c78 0%, #4b5460 55%, #3d4550 100%);
+
+  --legal-dot: rgba(21, 128, 61, 0.78);
+  --last-move-hl: rgba(245, 158, 11, 0.36);
+  --selected-ring: #38bdf8;
+}
+
+/* Dark Mode */
+:root[data-color-mode="dark"] {
+  --bg-page: #121417;
+  --bg-surface: #1b1f24;
+  --bg-surface-2: #242a32;
+  --bg-header: rgba(27, 31, 36, 0.84);
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+
+  --text-primary: #f5f5f4;
+  --text-secondary: #b5b8bf;
+  --text-muted: #8b919c;
+
+  --accent: #f59e0b;
+  --accent-hover: #fbbf24;
+  --accent-soft: rgba(245, 158, 11, 0.16);
+  --accent-contrast: #141210;
+
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.15);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.15);
+  --info: #60a5fa;
+  --info-soft: rgba(96, 165, 250, 0.16);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
+  --shadow-board: 0 18px 42px rgba(0, 0, 0, 0.58);
+
+  --board-wood-bg:
+    var(--wood-grain-light),
+    linear-gradient(145deg, #c9a26b 0%, #b48a52 55%, #9f7540 100%);
+  --svg-wood-fill: #be945c;
+  --board-wood-frame: #462a14;
+  --board-grid-line: #2f1b0c;
+  --board-felt-bg: linear-gradient(145deg, #1d4031 0%, #163226 100%);
+  --svg-felt-fill: #1b3b2d;
+
+  --xq-frame-bg: linear-gradient(145deg, #3c170f 0%, #220b06 60%, #140603 100%);
+  --xq-board-bg:
+    var(--wood-grain-dark),
+    radial-gradient(ellipse at 32% 24%, #4f2217 0%, #33130c 56%, #200a05 100%);
+  --xq-grid-line: #e2c275;
+  --xq-river-text: #ebd088;
+  --svg-rosewood-fill: #34140d;
+  --svg-gold-line: #e2c275;
+
+  --chess-light: #d7c3a3;
+  --chess-dark: #8b6547;
+  --ch-wood-light:
+    var(--wood-grain-light),
+    linear-gradient(135deg, #e5cca2 0%, #d4b280 100%);
+  --ch-wood-dark:
+    var(--wood-grain-dark),
+    linear-gradient(135deg, #8e5b34 0%, #6d4122 100%);
+  --ch-stone-light:
+    radial-gradient(ellipse at 25% 30%, rgba(255, 255, 255, 0.45), transparent 60%),
+    linear-gradient(125deg, #dad9d4 0%, #c4c6ca 100%);
+  --ch-stone-dark:
+    radial-gradient(ellipse at 70% 25%, rgba(255, 255, 255, 0.07), transparent 55%),
+    linear-gradient(135deg, #4f5864 0%, #373f4a 100%);
+
+  --piece-red: #b01818;
+  --piece-black: #16120e;
+  --legal-dot: rgba(74, 222, 128, 0.85);
+  --last-move-hl: rgba(251, 191, 36, 0.36);
+  --selected-ring: #60a5fa;
+}
+
+/* Minimalist Style Theme Override (Light) */
+:root[data-style-theme="minimal"] {
+  --bg-page: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-surface-2: #f1f5f9;
+  --bg-header: rgba(255, 255, 255, 0.88);
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: rgba(79, 70, 229, 0.1);
+  --accent-contrast: #ffffff;
+
+  --shadow-md: 0 2px 10px rgba(15, 23, 42, 0.05);
+  --shadow-board: 0 4px 18px rgba(15, 23, 42, 0.08);
+
+  --board-wood-bg: #f8fafc;
+  --svg-wood-fill: #f8fafc;
+  --board-wood-frame: #cbd5e1;
+  --board-grid-line: #475569;
+  --board-felt-bg: #f1f5f9;
+  --svg-felt-fill: #f1f5f9;
+
+  --xq-frame-bg: #cbd5e1;
+  --xq-board-bg: #f8fafc;
+  --xq-grid-line: #475569;
+  --xq-river-text: #64748b;
+  --svg-rosewood-fill: #f8fafc;
+  --svg-gold-line: #475569;
+
+  --chess-light: #f1f5f9;
+  --chess-dark: #cbd5e1;
+  --ch-wood-frame: #cbd5e1;
+  --ch-wood-light: #faf5eb;
+  --ch-wood-dark: #cbb08c;
+  --ch-stone-frame: #cbd5e1;
+  --ch-stone-light: #f1f5f9;
+  --ch-stone-dark: #94a3b8;
+
+  --piece-wood-bg: #ffffff;
+  --svg-piece-fill: #ffffff;
+  --piece-wood-back: #334155;
+  --svg-piece-back-fill: #334155;
+  --piece-shadow: 0 1px 3px rgba(15, 23, 42, 0.16);
+}
+
+/* Minimalist Style Theme Override (Dark) */
+:root[data-style-theme="minimal"][data-color-mode="dark"] {
+  --bg-page: #0b0f17;
+  --bg-surface: #111827;
+  --bg-surface-2: #1f2937;
+  --bg-header: rgba(17, 24, 39, 0.86);
+  --accent: #818cf8;
+  --accent-hover: #a5b4fc;
+  --accent-soft: rgba(129, 140, 248, 0.16);
+  --accent-contrast: #0b0f17;
+
+  --board-wood-bg: #161e2e;
+  --svg-wood-fill: #161e2e;
+  --board-wood-frame: #334155;
+  --board-grid-line: #94a3b8;
+  --board-felt-bg: #131c2b;
+  --svg-felt-fill: #131c2b;
+
+  --xq-frame-bg: #334155;
+  --xq-board-bg: #161e2e;
+  --xq-grid-line: #94a3b8;
+  --xq-river-text: #94a3b8;
+  --svg-rosewood-fill: #161e2e;
+  --svg-gold-line: #94a3b8;
+
+  --chess-light: #475569;
+  --chess-dark: #1e293b;
+  --ch-wood-frame: #334155;
+  --ch-wood-light: #6b5a47;
+  --ch-wood-dark: #3d3124;
+  --ch-stone-frame: #334155;
+  --ch-stone-light: #475569;
+  --ch-stone-dark: #1e293b;
+
+  --piece-wood-bg: #f8fafc;
+  --svg-piece-fill: #f8fafc;
+  --piece-wood-back: #475569;
+  --svg-piece-back-fill: #475569;
+  --piece-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
