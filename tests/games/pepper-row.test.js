@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PepperRowModel, INITIAL_PEPPERS, getCardSpice } from '../../src/games/pepper-row/PepperRowModel.js';
+import { PepperRowModel, INITIAL_PEPPERS, MAX_HP, getCardSpice } from '../../src/games/pepper-row/PepperRowModel.js';
+import { renderPlayerHudStrip } from '../../src/ui/PlayerHud.js';
 
 test('PepperRow computes exact spice values for 1..104 cards', () => {
   assert.equal(getCardSpice(55), 7);
@@ -97,4 +98,18 @@ test('PepperRow classic100 ends hand when any player drops to 0 or below and cro
   assert.equal(finalState.scores[0], -2);
   assert.equal(finalState.scores[1], 42);
   assert.equal(finalState.winner, 1);
+  assert.match(finalState.lastEvent, /42 HP/);
+});
+
+test('PepperRow HP bar renders clamped percentage and color tones via PlayerHud', () => {
+  assert.equal(MAX_HP, 100);
+  const html = renderPlayerHudStrip([
+    { name: '滿血', hpBar: { value: 85, max: MAX_HP, label: 'HP 85 / 100' }, scoreText: '❤️ 85' },
+    { name: '半血', hpBar: { value: 40, max: MAX_HP, label: 'HP 40 / 100' }, scoreText: '❤️ 40' },
+    { name: '爆辣', hpBar: { value: -5, max: MAX_HP, label: 'HP -5 / 100' }, scoreText: '❤️ -5' },
+  ]);
+  assert.match(html, /role="progressbar"/);
+  assert.match(html, /hud-hp-fill tone-ok" style="width:85\.0%"/);
+  assert.match(html, /hud-hp-fill tone-warm" style="width:40\.0%"/);
+  assert.match(html, /hud-hp-fill tone-danger" style="width:0\.0%"/);
 });

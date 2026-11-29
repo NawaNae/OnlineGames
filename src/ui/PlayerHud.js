@@ -33,6 +33,24 @@ export function renderPlayerHudStrip(items = []) {
         const statusHtml = item.statusText
           ? `<div class="hud-status-line">${escapeHtml(item.statusText)}</div>`
           : '';
+        let hpHtml = '';
+        if (item.hpBar && Number.isFinite(item.hpBar.max) && item.hpBar.max > 0) {
+          const val = Number(item.hpBar.value ?? 0);
+          const max = Number(item.hpBar.max);
+          const pct = Math.max(0, Math.min(100, (val / max) * 100));
+          const hpTone = pct <= 25 ? 'danger' : (pct <= 50 ? 'warm' : 'ok');
+          const hpLabel = item.hpBar.label || `HP ${val}/${max}`;
+          hpHtml = `
+            <div class="hud-hp-wrap" title="${escapeHtml(item.hpBar.title || hpLabel)}">
+              <div class="hud-hp-track" role="progressbar" aria-valuenow="${val}" aria-valuemin="0" aria-valuemax="${max}" aria-label="${escapeHtml(hpLabel)}">
+                <div class="hud-hp-fill tone-${hpTone}" style="width:${pct.toFixed(1)}%"></div>
+              </div>
+              <div class="hud-hp-meta">
+                <span class="hud-hp-label tone-${hpTone}">${escapeHtml(hpLabel)}</span>
+              </div>
+            </div>
+          `;
+        }
         const extraHtml = item.extraHtml || '';
 
         return `
@@ -51,6 +69,7 @@ export function renderPlayerHudStrip(items = []) {
                 ${statusHtml}
               </div>
             </div>
+            ${hpHtml}
             ${extraHtml}
           </div>
         `;

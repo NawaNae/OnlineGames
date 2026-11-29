@@ -2,7 +2,8 @@ import { BaseGameModel } from '../../core/BaseGameModel.js';
 import { shuffleWithSeed } from '../../core/prng.js';
 
 export const PEPPER_VALID_PLAYER_COUNTS = Object.freeze([2, 3, 4, 5, 6]);
-export const INITIAL_PEPPERS = 100;
+export const MAX_HP = 100;
+export const INITIAL_PEPPERS = MAX_HP;
 
 export function getCardSpice(num) {
   if (num === 55) return 7;
@@ -139,7 +140,7 @@ export class PepperRowModel extends BaseGameModel {
         turnBannerSub = `已選牌進度：${readyCount} / ${activeCount} 人`;
       } else if (this.phase === 'choose_row') {
         turnBannerText = `🌶️ 玩家 ${this.turn + 1} 打出 ${this.activeResolve?.card}（小於所有列尾），請選擇收下一列！`;
-        turnBannerSub = '點擊上方任一列收下該列辣椒並以自己的牌重開此列';
+        turnBannerSub = '點擊上方任一列吃下該列辣椒扣血，並以自己的牌重開此列';
       }
     }
 
@@ -338,7 +339,7 @@ export class PepperRowModel extends BaseGameModel {
           scoresAfter: [...this.scores],
           queueAfter: this.resolveQueue.map((x) => ({ ...x })),
         });
-        logs.push(`🔥 玩家 ${side + 1} (${card}) 踩中第 ${bestRow + 1} 列第 6 張，扣除 ${penalty}🌶！`);
+        logs.push(`🔥 玩家 ${side + 1} (${card}) 踩中第 ${bestRow + 1} 列第 6 張，吃下 ${penalty}🌶 扣 ${penalty} HP！`);
       } else {
         this.rows[bestRow].push(card);
         this.resolutionSteps.push({
@@ -380,14 +381,14 @@ export class PepperRowModel extends BaseGameModel {
       this.winner = winners.length === 1 ? winners[0] : 'draw';
       this.phase = 'pick';
       this.lastEvent = this.winner === 'draw'
-        ? `比賽結束！多位玩家並列最高剩餘 ${maxScore}🌶 辣椒，平手！`
-        : `🏆 比賽結束！玩家 ${this.winner + 1} 以最高剩餘 ${maxScore}🌶 辣椒獲勝！`;
+        ? `比賽結束！多位玩家並列最高剩餘 ${maxScore} HP，平手！`
+        : `🏆 比賽結束！玩家 ${this.winner + 1} 以最高剩餘 ${maxScore} HP 獲勝！`;
       return;
     }
 
     this.handNumber += 1;
     this._dealHand();
-    this.lastEvent = `${logs.join(' ｜ ')} — 全員尚有剩餘辣椒，開始第 ${this.handNumber} 輪！`;
+    this.lastEvent = `${logs.join(' ｜ ')} — 全員血量尚存，開始第 ${this.handNumber} 輪！`;
   }
 
   applyAction(action) {
@@ -445,7 +446,7 @@ export class PepperRowModel extends BaseGameModel {
       }];
       this._continueResolve();
       if (this.winner === null && this.phase === 'pick') {
-        this.lastEvent = `🌶️ 玩家 ${side + 1} 收下第 ${rowIndex + 1} 列 (-${penalty}🌶) 並以 ${card} 重開該列。${this.lastEvent ? ' ' + this.lastEvent : ''}`;
+        this.lastEvent = `🌶️ 玩家 ${side + 1} 吃下第 ${rowIndex + 1} 列 ${penalty}🌶 (-${penalty} HP) 並以 ${card} 重開該列。${this.lastEvent ? ' ' + this.lastEvent : ''}`;
       }
       return { ok: true };
     }

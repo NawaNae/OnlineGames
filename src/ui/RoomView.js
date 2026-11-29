@@ -20,7 +20,7 @@ function extractPlayerScoreBadge(gameId, state, side) {
   if (!state) return null;
   if (gameId === 'pepper-row' && Array.isArray(state.scores)) {
     const sc = state.scores[side] ?? 100;
-    return { text: `${sc}🌶`, tone: sc <= 25 ? 'danger' : (sc <= 50 ? 'warm' : 'accent') };
+    return { text: `❤️ ${sc} HP`, tone: sc <= 25 ? 'danger' : (sc <= 50 ? 'warm' : 'ok') };
   }
   if (gameId === 'yacht-dice' && Array.isArray(state.totals) && state.totals[side]) {
     return { text: `${state.totals[side].total} 分`, tone: 'accent' };
@@ -47,6 +47,32 @@ function extractPlayerScoreBadge(gameId, state, side) {
   if (gameId === 'battleship' && Array.isArray(state.sunkCounts)) {
     const total = state.totalShips || 5;
     return { text: `沉 ${state.sunkCounts[side] ?? 0}/${total}`, tone: 'accent' };
+  }
+  if (gameId === 'big-two' && Array.isArray(state.handCounts)) {
+    const cnt = state.handCounts[side] ?? 0;
+    return { text: `${cnt} 張`, tone: cnt <= 2 ? 'danger' : 'muted' };
+  }
+  if (gameId === 'blackjack' && Array.isArray(state.chips)) {
+    const ch = state.chips[side] ?? 0;
+    return { text: `$${ch}`, tone: ch >= 1000 ? 'ok' : (ch <= 200 ? 'danger' : 'accent') };
+  }
+  if (gameId === 'jian-hong-dian' && Array.isArray(state.scores)) {
+    const sc = state.scores[side] ?? 0;
+    return { text: `${sc} 分`, tone: sc >= 60 ? 'danger' : 'accent' };
+  }
+  if (gameId === 'old-maid' && Array.isArray(state.handCounts)) {
+    const cnt = state.handCounts[side] ?? 0;
+    if (cnt === 0 && state.escapedOrder?.includes(side)) {
+      return { text: '已脫身', tone: 'ok' };
+    }
+    return { text: `${cnt} 張`, tone: cnt === 1 ? 'danger' : 'muted' };
+  }
+  if (gameId === 'sevens' && Array.isArray(state.coveredCounts)) {
+    const pen = state.penalties?.[side];
+    if (pen !== null && pen !== undefined) {
+      return { text: `扣 ${pen} 點`, tone: pen === 0 ? 'ok' : (pen >= 20 ? 'danger' : 'warm') };
+    }
+    return { text: `蓋 ${state.coveredCounts[side] ?? 0} 張`, tone: 'muted' };
   }
   return null;
 }
@@ -87,8 +113,8 @@ function buildSettlementData(gameId, state, players, sideLabels) {
     });
   } else if (gameId === 'pepper-row' && Array.isArray(state.scores)) {
     subtitle = isDraw
-      ? '多位玩家並列最高剩餘辣椒，平手！'
-      : `以最高剩餘 ${state.scores[winnerSide] ?? 0}🌶 辣椒贏得比賽！`;
+      ? '多位玩家並列最高剩餘血量，平手！'
+      : `以最高剩餘 ${state.scores[winnerSide] ?? 0} HP 贏得比賽！`;
     const order = players.map((p) => ({
       side: p.side,
       score: state.scores[p.side] ?? 0,
@@ -103,7 +129,7 @@ function buildSettlementData(gameId, state, players, sideLabels) {
         side: item.side,
         name: nameOf(item.side),
         avatar: avatarOf(item.side),
-        metric: item.resigned ? '已認輸' : `剩 ${item.score}🌶`,
+        metric: item.resigned ? '已認輸' : `剩餘 ${item.score} HP`,
         highlight: item.side === winnerSide,
       });
     });
@@ -153,6 +179,127 @@ function buildSettlementData(gameId, state, players, sideLabels) {
       });
     });
     rows.sort((a, b) => a.rank - b.rank);
+  } else if (gameId === 'big-two' && Array.isArray(state.handCounts)) {
+    subtitle = isDraw ? '平局結束' : '率先出完所有手牌奪得大老二勝利！';
+    const order = players.map((p) => ({
+      side: p.side,
+      count: state.handCounts[p.side] ?? 0,
+      resigned: Boolean(state.resignedSides?.includes(p.side)),
+    })).sort((a, b) => {
+      if (a.side === winnerSide) return -1;
+      if (b.side === winnerSide) return 1;
+      if (a.resigned !== b.resigned) return a.resigned ? 1 : -1;
+      return a.count - b.count;
+    });
+    order.forEach((item, idx) => {
+      rows.push({
+        rank: idx + 1,
+        side: item.side,
+        name: nameOf(item.side),
+        avatar: avatarOf(item.side),
+        metric: item.resigned ? '已認輸' : (item.count === 0 ? '0 張（完勝）' : `剩 ${item.count} 張`),
+        highlight: item.side === winnerSide,
+      });
+    });
+  } else if (gameId === 'blackjack' && Array.isArray(state.chips)) {
+    subtitle = isDraw
+      ? '籌碼戰平局結束！'
+      : `以 $${state.chips[winnerSide] ?? 0} 籌碼稱霸 21 點賭桌！`;
+    const order = players.map((p) => ({
+      side: p.side,
+      chips: state.chips[p.side] ?? 0,
+      resigned: Boolean(state.resignedSides?.includes(p.side)),
+    })).sort((a, b) => {
+      if (a.resigned !== b.resigned) return a.resigned ? 1 : -1;
+      return b.chips - a.chips;
+    });
+    order.forEach((item, idx) => {
+      rows.push({
+        rank: idx + 1,
+        side: item.side,
+        name: nameOf(item.side),
+        avatar: avatarOf(item.side),
+        metric: item.resigned ? '已認輸' : `$${item.chips} 籌碼`,
+        highlight: item.side === winnerSide,
+      });
+    });
+  } else if (gameId === 'jian-hong-dian' && Array.isArray(state.scores)) {
+    subtitle = isDraw
+      ? '多位玩家並列最高紅點，平手！'
+      : `以 ${state.scores[winnerSide] ?? 0} 分紅點奪冠！`;
+    const order = players.map((p) => ({
+      side: p.side,
+      score: state.scores[p.side] ?? 0,
+      resigned: Boolean(state.resignedSides?.includes(p.side)),
+    })).sort((a, b) => {
+      if (a.resigned !== b.resigned) return a.resigned ? 1 : -1;
+      return b.score - a.score;
+    });
+    order.forEach((item, idx) => {
+      rows.push({
+        rank: idx + 1,
+        side: item.side,
+        name: nameOf(item.side),
+        avatar: avatarOf(item.side),
+        metric: item.resigned ? '已認輸' : `${item.score} 分`,
+        highlight: item.side === winnerSide,
+      });
+    });
+  } else if (gameId === 'old-maid') {
+    const loserSide = state.loser;
+    subtitle = loserSide !== null && loserSide !== undefined
+      ? `${nameOf(loserSide)} 留著鬼牌成為本局輸家！`
+      : '抽鬼牌對局結束！';
+    const esc = state.escapedOrder || [];
+    const order = players.map((p) => {
+      const escIdx = esc.indexOf(p.side);
+      return {
+        side: p.side,
+        escIdx,
+        isLoser: p.side === loserSide,
+        resigned: Boolean(state.resignedSides?.includes(p.side)),
+      };
+    }).sort((a, b) => {
+      if (a.isLoser !== b.isLoser) return a.isLoser ? 1 : -1;
+      if (a.resigned !== b.resigned) return a.resigned ? 1 : -1;
+      const ea = a.escIdx === -1 ? 99 : a.escIdx;
+      const eb = b.escIdx === -1 ? 99 : b.escIdx;
+      return ea - eb;
+    });
+    order.forEach((item, idx) => {
+      rows.push({
+        rank: idx + 1,
+        side: item.side,
+        name: nameOf(item.side),
+        avatar: avatarOf(item.side),
+        metric: item.resigned ? '已認輸' : (item.isLoser ? '🤡 鬼牌輸家' : `第 ${item.escIdx + 1} 位脫身`),
+        highlight: item.side === winnerSide,
+      });
+    });
+  } else if (gameId === 'sevens' && Array.isArray(state.penalties)) {
+    subtitle = isDraw
+      ? '多位玩家並列最低扣點，平手！'
+      : `以最低蓋牌扣點 ${state.penalties[winnerSide] ?? 0} 點獲勝！`;
+    const order = players.map((p) => ({
+      side: p.side,
+      pen: state.penalties[p.side] ?? 0,
+      cov: state.coveredCounts?.[p.side] ?? 0,
+      resigned: Boolean(state.resignedSides?.includes(p.side)),
+    })).sort((a, b) => {
+      if (a.resigned !== b.resigned) return a.resigned ? 1 : -1;
+      if (a.pen !== b.pen) return a.pen - b.pen;
+      return a.cov - b.cov;
+    });
+    order.forEach((item, idx) => {
+      rows.push({
+        rank: idx + 1,
+        side: item.side,
+        name: nameOf(item.side),
+        avatar: avatarOf(item.side),
+        metric: item.resigned ? '已認輸' : (item.pen === 0 ? '0 點（完美通關）' : `扣 ${item.pen} 點（蓋 ${item.cov} 張）`),
+        highlight: item.side === winnerSide,
+      });
+    });
   } else if (gameId === 'chinese-checkers' && Array.isArray(state.progress)) {
     subtitle = `共 ${state.moveCount ?? 0} 步完成星盤對決！`;
     const order = players.map((p) => ({

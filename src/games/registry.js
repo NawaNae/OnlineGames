@@ -1,5 +1,6 @@
 export const CATEGORY_LABELS = {
   all: '全部遊戲',
+  poker: '撲克牌類',
   chinese: '中式棋類',
   hidden: '暗棋與牌類',
   strategy: '國際與策略',
@@ -320,14 +321,14 @@ export const GAME_REGISTRY = [
         label: '賽制模式',
         type: 'segmented',
         options: [
-          { value: 'classic100', label: '100辣標準賽' },
+          { value: 'classic100', label: '100 HP 標準賽' },
           { value: 'single', label: '10回合速戰' },
         ],
-        description: '每位玩家開局擁有 100 顆辣椒，收牌即往下扣辣椒！標準賽打到有人扣光（≤ 0）為止，剩餘辣椒最多者勝出。',
+        description: '每位玩家開局擁有 100 HP 耐辣血條，吃下辣椒即扣血！標準賽打到有人血條歸零（≤ 0 HP）為止，剩餘血量最多者勝出。',
       },
     ],
-    tags: ['2-6人同步出牌', '100往下扣', '避開第6張', '心機派對'],
-    summary: '原創辣椒主題 1–104 數字列心機對決！每人從 100 顆辣椒往下扣，全員同步暗選亮牌，小心避開第 6 張爆辣扣分，剩最多辣椒者勝出！',
+    tags: ['2-6人同步出牌', '吃辣扣血條', '避開第6張', '心機派對'],
+    summary: '原創辣椒主題 1–104 數字列心機對決！每人 100 HP 耐辣血條，全員同步暗選亮牌，小心避開第 6 張爆辣扣血，剩最多 HP 者勝出！',
     previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
       <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-felt-fill)" stroke="var(--border-strong)"/>
       <rect x="18" y="16" width="24" height="44" rx="4" fill="#fffbeb" stroke="#ea580c" stroke-width="1.8"/>
@@ -428,6 +429,199 @@ export const GAME_REGISTRY = [
       <circle cx="40" cy="58" r="7" fill="none" stroke="#38bdf8" stroke-width="1.4" stroke-dasharray="2 2"/>
     </svg>`,
     load: () => import('./battleship/index.js'),
+  },
+  {
+    id: 'big-two',
+    name: '大老二',
+    enName: 'Big Two',
+    category: 'poker',
+    players: '2–4 人',
+    maxPlayers: 4,
+    hasTableHud: true,
+    hiddenInfoLocalTest: true,
+    allowedPlayerCounts: [2, 3, 4],
+    sideLabels: ['1號位', '2號位', '3號位', '4號位'],
+    settingsSchema: [
+      {
+        key: 'playerCount',
+        label: '參賽人數',
+        type: 'segmented',
+        options: [2, 3, 4].map((n) => ({ value: n, label: `${n} 人` })),
+      },
+    ],
+    tags: ['撲克牌', '2-4人連線', '鐵支同花順', '台式規則'],
+    summary: '經典台式大老二！支援單張、對子、順子、葫蘆、鐵支與同花順怪物壓制，梅花 3 先出、先脫手者獲勝。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-felt-fill)" stroke="var(--border-strong)"/>
+      <g transform="rotate(-9 40 38)">
+        <rect x="24" y="15" width="28" height="44" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+        <text x="31" y="28" font-size="10" font-weight="900" fill="#111827">2</text>
+        <text x="38" y="45" text-anchor="middle" font-size="16" fill="#111827">♠</text>
+      </g>
+      <g transform="rotate(8 78 38)">
+        <rect x="64" y="15" width="28" height="44" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+        <text x="71" y="28" font-size="10" font-weight="900" fill="#dc2626">2</text>
+        <text x="78" y="45" text-anchor="middle" font-size="16" fill="#dc2626">♥</text>
+      </g>
+    </svg>`,
+    load: () => import('./big-two/index.js'),
+  },
+  {
+    id: 'blackjack',
+    name: '21點',
+    enName: 'Blackjack',
+    category: 'poker',
+    players: '1–4 人',
+    maxPlayers: 4,
+    hasTableHud: true,
+    allowedPlayerCounts: [1, 2, 3, 4],
+    sideLabels: ['1號位', '2號位', '3號位', '4號位'],
+    settingsSchema: [
+      {
+        key: 'playerCount',
+        label: '參賽人數',
+        type: 'segmented',
+        options: [
+          { value: 1, label: '1人單機' },
+          { value: 2, label: '2 人' },
+          { value: 3, label: '3 人' },
+          { value: 4, label: '4 人' },
+        ],
+      },
+      {
+        key: 'totalRounds',
+        label: '比賽局數',
+        type: 'segmented',
+        options: [
+          { value: 5, label: '5 局快賽' },
+          { value: 10, label: '10 局標準' },
+        ],
+      },
+      {
+        key: 'enableFiveCardCharlie',
+        label: '過五關（5 張未爆自動勝）',
+        type: 'toggle',
+        description: '開啟後，補滿 5 張手牌且點數 ≤ 21 即達成過五關，直接勝過莊家！',
+      },
+    ],
+    tags: ['撲克牌', '1-4人對決', '過五關', '籌碼下注'],
+    summary: '經典賭桌 21 點！支援 1–4 人同桌下注對抗莊家，完整實作要牌、停牌、加倍下注、Natural 3:2 賠率與過五關。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-felt-fill)" stroke="var(--border-strong)"/>
+      <g transform="rotate(-7 43 38)">
+        <rect x="27" y="15" width="28" height="44" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+        <text x="34" y="28" font-size="10" font-weight="900" fill="#111827">A</text>
+        <text x="41" y="45" text-anchor="middle" font-size="16" fill="#111827">♠</text>
+      </g>
+      <g transform="rotate(7 74 38)">
+        <rect x="59" y="15" width="28" height="44" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/>
+        <text x="66" y="28" font-size="10" font-weight="900" fill="#dc2626">K</text>
+        <text x="73" y="45" text-anchor="middle" font-size="16" fill="#dc2626">♥</text>
+      </g>
+      <rect x="78" y="47" width="28" height="16" rx="8" fill="#eab308"/>
+      <text x="92" y="59" text-anchor="middle" font-size="10" font-weight="900" fill="#111827">21</text>
+    </svg>`,
+    load: () => import('./blackjack/index.js'),
+  },
+  {
+    id: 'jian-hong-dian',
+    name: '撿紅點',
+    enName: 'Jian Hong Dian',
+    category: 'poker',
+    players: '2–4 人',
+    maxPlayers: 4,
+    hasTableHud: true,
+    hiddenInfoLocalTest: true,
+    allowedPlayerCounts: [2, 3, 4],
+    sideLabels: ['先手', '2號位', '3號位', '4號位'],
+    settingsSchema: [
+      {
+        key: 'playerCount',
+        label: '參賽人數',
+        type: 'segmented',
+        options: [2, 3, 4].map((n) => ({ value: n, label: `${n} 人` })),
+      },
+    ],
+    tags: ['撲克牌', '湊十配對', '210總紅點', '台式經典'],
+    summary: '台灣經典湊十撿紅點！手牌出牌＋翻牌堆雙重配對，A~9 湊十、10/J/Q/K 同點配對，專搶紅心與方塊拿高分。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-felt-fill)" stroke="var(--border-strong)"/>
+      <rect x="20" y="16" width="26" height="42" rx="4" fill="#ffffff" stroke="#dc2626" stroke-width="1.5"/>
+      <text x="33" y="34" text-anchor="middle" font-size="11" font-weight="900" fill="#dc2626">A♥</text>
+      <text x="33" y="50" text-anchor="middle" font-size="8.5" font-weight="800" fill="#dc2626">+20</text>
+      <text x="58" y="42" text-anchor="middle" font-size="14" font-weight="900" fill="#facc15">+</text>
+      <rect x="70" y="16" width="26" height="42" rx="4" fill="#ffffff" stroke="#dc2626" stroke-width="1.5"/>
+      <text x="83" y="34" text-anchor="middle" font-size="11" font-weight="900" fill="#dc2626">9♦</text>
+      <text x="83" y="50" text-anchor="middle" font-size="8.5" font-weight="800" fill="#dc2626">+10</text>
+    </svg>`,
+    load: () => import('./jian-hong-dian/index.js'),
+  },
+  {
+    id: 'old-maid',
+    name: '抽鬼牌',
+    enName: 'Old Maid',
+    category: 'poker',
+    players: '2–4 人',
+    maxPlayers: 4,
+    hasTableHud: true,
+    hiddenInfoLocalTest: true,
+    allowedPlayerCounts: [2, 3, 4],
+    sideLabels: ['先手', '2號位', '3號位', '4號位'],
+    settingsSchema: [
+      {
+        key: 'playerCount',
+        label: '參賽人數',
+        type: 'segmented',
+        options: [2, 3, 4].map((n) => ({ value: n, label: `${n} 人` })),
+      },
+    ],
+    tags: ['撲克牌', '派對心機', '抽牌配對', '可洗亂手牌'],
+    summary: '53 張含鬼牌經典派對遊戲！開局自動成對丟棄，輪流從對手扇形暗牌抽一張湊對，還能隨時洗亂自己手牌混淆視聽！',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-felt-fill)" stroke="var(--border-strong)"/>
+      <g transform="rotate(-12 36 40)">
+        <rect x="24" y="17" width="24" height="40" rx="4" fill="#1d4ed8" stroke="#e2e8f0" stroke-width="1.4"/>
+      </g>
+      <rect x="46" y="14" width="28" height="46" rx="4" fill="#faf5ff" stroke="#a855f7" stroke-width="1.8"/>
+      <text x="60" y="37" text-anchor="middle" font-size="17">🃏</text>
+      <text x="60" y="52" text-anchor="middle" font-size="7.5" font-weight="900" fill="#7c3aed">JOKER</text>
+      <g transform="rotate(12 84 40)">
+        <rect x="72" y="17" width="24" height="40" rx="4" fill="#1d4ed8" stroke="#e2e8f0" stroke-width="1.4"/>
+      </g>
+    </svg>`,
+    load: () => import('./old-maid/index.js'),
+  },
+  {
+    id: 'sevens',
+    name: '排七',
+    enName: 'Sevens',
+    category: 'poker',
+    players: '2–4 人',
+    maxPlayers: 4,
+    hasTableHud: true,
+    hiddenInfoLocalTest: true,
+    allowedPlayerCounts: [2, 3, 4],
+    sideLabels: ['1號位', '2號位', '3號位', '4號位'],
+    settingsSchema: [
+      {
+        key: 'playerCount',
+        label: '參賽人數',
+        type: 'segmented',
+        options: [2, 3, 4].map((n) => ({ value: n, label: `${n} 人` })),
+      },
+    ],
+    tags: ['撲克牌', '黑桃7先出', '蓋牌心機', '2-4人連線'],
+    summary: '經典撲克接龍排七！黑桃 7 率先開局，依花色往上下接牌至 A 與 K；無牌可出時必須暗蓋手牌扣點，總扣點最少者勝出。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-felt-fill)" stroke="var(--border-strong)"/>
+      <rect x="18" y="20" width="22" height="36" rx="3.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="29" y="42" text-anchor="middle" font-size="11" font-weight="900" fill="#111827">6♠</text>
+      <rect x="47" y="16" width="26" height="44" rx="4" fill="#ffffff" stroke="#facc15" stroke-width="2"/>
+      <text x="60" y="42" text-anchor="middle" font-size="13" font-weight="900" fill="#111827">7♠</text>
+      <rect x="80" y="20" width="22" height="36" rx="3.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="91" y="42" text-anchor="middle" font-size="11" font-weight="900" fill="#111827">8♠</text>
+    </svg>`,
+    load: () => import('./sevens/index.js'),
   },
   {
     id: 'geomaster',

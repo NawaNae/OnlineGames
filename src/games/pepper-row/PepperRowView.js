@@ -1,4 +1,4 @@
-import { getCardSpice, getRowSpice } from './PepperRowModel.js';
+import { MAX_HP, getCardSpice, getRowSpice } from './PepperRowModel.js';
 import { renderPlayerHudStrip } from '../../ui/PlayerHud.js';
 
 function spiceTier(spice) {
@@ -305,13 +305,13 @@ export class PepperRowView {
         return `➡️ ${actor} 的【${frame.activeCard}】排入第 ${frame.highlightRow + 1} 列`;
       }
       if (frame.kind === 'bust-hit') {
-        return `💥 爆辣警報！${actor} 的【${frame.activeCard}】踩中第 ${frame.bustRow + 1} 列第 6 張！扣 -${frame.deltaPenalty}🌶！`;
+        return `💥 爆辣警報！${actor} 的【${frame.activeCard}】踩中第 ${frame.bustRow + 1} 列第 6 張！吃辣扣 -${frame.deltaPenalty} HP！`;
       }
       if (frame.kind === 'bust-clear') {
-        return `🌶️ ${actor} 收下整列扣 ${frame.deltaPenalty} 辣椒，以【${frame.activeCard}】重開第 ${frame.highlightRow + 1} 列`;
+        return `🌶️ ${actor} 吃下整列辣椒（-${frame.deltaPenalty} HP），以【${frame.activeCard}】重開第 ${frame.highlightRow + 1} 列`;
       }
       if (frame.kind === 'take-hit') {
-        return `🌶️ ${actor} 收下第 ${frame.bustRow + 1} 列（-${frame.deltaPenalty}🌶）！`;
+        return `🌶️ ${actor} 吃下第 ${frame.bustRow + 1} 列辣椒（-${frame.deltaPenalty} HP）！`;
       }
       if (frame.kind === 'take-clear') {
         return `➡️ 第 ${frame.highlightRow + 1} 列已由 ${actor} 的【${frame.activeCard}】重開`;
@@ -481,10 +481,16 @@ export class PepperRowView {
         active: isActive,
         dimmed: resigned,
         explode: Boolean(isExploding),
-        scoreText: `${sc}🌶`,
-        scoreTone: sc <= 25 ? 'danger' : (sc <= 50 ? 'warm' : 'accent'),
-        scoreTitle: `剩餘辣椒 ${sc} 顆（由 100 往下扣，剩最多者勝）`,
-        deltaText: isExploding ? `-${frame.deltaPenalty}🌶 💥` : '',
+        scoreText: `❤️ ${sc}`,
+        scoreTone: sc <= 25 ? 'danger' : (sc <= 50 ? 'warm' : 'ok'),
+        scoreTitle: `剩餘血量 ${sc} / ${MAX_HP} HP（吃到辣椒會扣血，剩最多 HP 者勝）`,
+        hpBar: {
+          value: sc,
+          max: MAX_HP,
+          label: `HP ${sc} / ${MAX_HP}`,
+          title: `耐辣血量 ${sc} / ${MAX_HP}（吃下 1🌶 扣 1 HP）`,
+        },
+        deltaText: isExploding ? `-${frame.deltaPenalty} HP 🔥` : '',
         deltaTone: 'danger',
         statusText,
       };
@@ -512,7 +518,7 @@ export class PepperRowView {
         slots.push(`
           <div class="pr-slot-danger exploding">
             ${renderPepperCard(frame.bustCard, { small: true, extraClass: 'anim-bust-slam' })}
-            <span class="pr-boom-tag">💥-${frame.deltaPenalty}🌶</span>
+            <span class="pr-boom-tag">💥-${frame.deltaPenalty} HP</span>
           </div>
         `);
       } else {
@@ -598,7 +604,7 @@ export class PepperRowView {
 
       <div class="hf-zone fixed-hand-dock">
         <div class="hf-zone-label">
-          ${viewerSide === -1 ? '觀戰視角' : `${nameOf(viewerSide)} 的手牌`} · 第 ${state.handNumber} 輪 第 ${state.round}/10 回合（${state.mode === 'classic100' ? '100辣標準賽' : '10回合速戰'} · 由 100 往下扣，剩最多者勝）
+          ${viewerSide === -1 ? '觀戰視角' : `${nameOf(viewerSide)} 的手牌`} · 第 ${state.handNumber} 輪 第 ${state.round}/10 回合（${state.mode === 'classic100' ? '100 HP 標準賽' : '10回合速戰'} · 吃下辣椒扣血量，剩最多 HP 者勝）
         </div>
         ${handSectionHtml}
       </div>
