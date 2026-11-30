@@ -4,7 +4,7 @@ import {
   createStandardDeck,
   isRedCard,
   formatCardShort,
-} from '../_shared/playingCards.js';
+} from '../shared/playingCards.js';
 
 export const JHD_VALID_PLAYER_COUNTS = Object.freeze([2, 3, 4]);
 

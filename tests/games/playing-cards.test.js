@@ -6,7 +6,7 @@ import {
   formatCardLabel,
   formatCardShort,
   renderPlayingCard,
-} from '../../src/games/_shared/playingCards.js';
+} from '../../src/games/shared/playingCards.js';
 
 test('createStandardDeck builds 52 unique standard cards and optional jokers', () => {
   const d52 = createStandardDeck();

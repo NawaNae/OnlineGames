@@ -6,7 +6,7 @@ import {
   formatRank,
   renderMiniCardBackFan,
   renderPlayingCard,
-} from '../_shared/playingCards.js';
+} from '../shared/playingCards.js';
 import { SEVENS_SUITS, getPlayableCards } from './SevensModel.js';
 
 function escapeHtml(str) {

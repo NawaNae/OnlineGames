@@ -1,6 +1,6 @@
 import { BaseGameModel } from '../../core/BaseGameModel.js';
 import { shuffleWithSeed } from '../../core/prng.js';
-import { createStandardDeck } from '../_shared/playingCards.js';
+import { createStandardDeck } from '../shared/playingCards.js';
 
 export const BJ_VALID_PLAYER_COUNTS = Object.freeze([1, 2, 3, 4]);
 export const INITIAL_CHIPS = 1000;

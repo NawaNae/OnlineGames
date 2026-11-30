@@ -3,7 +3,7 @@ import {
   renderPlayingCard,
   renderMiniCardBackFan,
   formatCardShort,
-} from '../_shared/playingCards.js';
+} from '../shared/playingCards.js';
 import { canCardsMatch, getCardRedPoints } from './JianHongDianModel.js';
 
 function escapeHtml(str) {

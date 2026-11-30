@@ -4,7 +4,7 @@ import {
   formatCardShort,
   renderMiniCardBackFan,
   renderPlayingCard,
-} from '../_shared/playingCards.js';
+} from '../shared/playingCards.js';
 
 function escapeHtml(str) {
   return String(str ?? '')

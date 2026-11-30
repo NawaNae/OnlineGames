@@ -1,5 +1,5 @@
 import { renderPlayerHudStrip } from '../../ui/PlayerHud.js';
-import { renderPlayingCard } from '../_shared/playingCards.js';
+import { renderPlayingCard } from '../shared/playingCards.js';
 import { INITIAL_CHIPS, evaluateBlackjackHand } from './BlackjackModel.js';
 
 function escapeHtml(str) {

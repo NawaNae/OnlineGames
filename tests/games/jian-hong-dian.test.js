@@ -7,7 +7,7 @@ import {
   getCardRedPoints,
   calculateRedScore,
 } from '../../src/games/jian-hong-dian/JianHongDianModel.js';
-import { createStandardDeck } from '../../src/games/_shared/playingCards.js';
+import { createStandardDeck } from '../../src/games/shared/playingCards.js';
 
 function card(suit, rank) {
   return { id: `${suit}-${rank}`, suit, rank };
