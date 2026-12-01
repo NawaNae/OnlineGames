@@ -5,8 +5,12 @@ import {
 } from '../../core/DisplayMode.js';
 import {
   RL_WHEEL_ORDER,
+  RL_TRACK_RADIUS,
+  RL_POCKET_RADIUS,
   getPocketColor,
   formatBetLabel,
+  createRouletteSpinPlan,
+  sampleRouletteSpinPlan,
 } from './RouletteModel.js';
 
 function escapeHtml(str) {
@@ -70,10 +74,12 @@ function buildWheelSvgMarkup({ wheelDeg = 0, ballDeg = 0, ballRadius = 152, land
     `;
   }).join('');
 
-  // 8 diamond deflectors on outer bowl
+  // 8 classic brass diamond deflectors (alternating radial/tangential) on outer bowl
   const deflectors = Array.from({ length: 8 }, (_, i) => {
-    const pos = polarToCartesian(cx, cy, 161, i * 45);
-    return `<circle cx="${pos.x.toFixed(1)}" cy="${pos.y.toFixed(1)}" r="3.2" fill="#facc15" opacity="0.88" />`;
+    const deg = i * 45;
+    const pos = polarToCartesian(cx, cy, 161, deg);
+    const rot = deg + (i % 2 === 0 ? 0 : 90);
+    return `<polygon points="0,-4.4 2.7,0 0,4.4 -2.7,0" transform="translate(${pos.x.toFixed(1)} ${pos.y.toFixed(1)}) rotate(${rot})" fill="#facc15" stroke="#78350f" stroke-width="0.7" opacity="0.92" />`;
   }).join('');
 
   const ballPos = polarToCartesian(cx, cy, ballRadius, ballDeg);
@@ -113,6 +119,7 @@ function buildWheelSvgMarkup({ wheelDeg = 0, ballDeg = 0, ballRadius = 152, land
 
       <!-- Orbiting Ivory Ball -->
       <g id="rl-ball-group">
+        ${!spinning && landedIndex >= 0 ? `<circle cx="${ballPos.x.toFixed(2)}" cy="${ballPos.y.toFixed(2)}" r="9.6" fill="none" stroke="#facc15" stroke-width="1.8" opacity="0.92" />` : ''}
         <circle id="rl-ball" cx="${ballPos.x.toFixed(2)}" cy="${ballPos.y.toFixed(2)}" r="6.4"
           fill="url(#rl-ball-grad)" stroke="#0f172a" stroke-width="1.1" />
       </g>
@@ -121,9 +128,6 @@ function buildWheelSvgMarkup({ wheelDeg = 0, ballDeg = 0, ballRadius = 152, land
       <circle cx="${cx}" cy="${cy}" r="42" fill="${hubBg}" stroke="#facc15" stroke-width="3" />
       <text id="rl-hub-text" x="${cx}" y="${cy + 1}" text-anchor="middle" dominant-baseline="central"
         font-size="${spinning ? 13 : 20}" font-weight="900" fill="#ffffff">${escapeHtml(centerLabel)}</text>
-
-      <!-- Top Gold Pointer Marker -->
-      <polygon points="${cx},8 ${cx - 8},23 ${cx + 8},23" fill="#facc15" stroke="#78350f" stroke-width="1.5" />
     </svg>
   `;
 }
@@ -191,33 +195,26 @@ export class RouletteView {
 
     const reduced = this.lastCtx?.motionMode === 'reduced';
     const hasRaf = typeof requestAnimationFrame === 'function';
-    const duration = reduced ? 850 : 3200;
+    const plan = createRouletteSpinPlan({
+      wheelIndex: spin.wheelIndex,
+      seed: this.lastState?.seed ?? 1,
+      spinSeq: spin.seq ?? 1,
+      startWheelDeg: this._wheelDeg,
+      startBallDeg: this._ballDeg,
+      reduced,
+    });
 
-    // Calculate final resting angles so the winning pocket lands near the top pointer
-    // and the ball drops directly into the center of that exact winning pocket!
-    const pocketOffsetDeg = spin.wheelIndex * SLICE_DEG;
-    const baseWheel = this._wheelDeg % 360;
-    const wheelTurns = reduced ? 360 : 360 * 3;
-    // Place winning pocket neatly at top (0 deg) so user's eye tracks pointer -> winning pocket!
-    const targetMod = (360 - pocketOffsetDeg) % 360;
-    const deltaToTarget = (targetMod - baseWheel + 360) % 360;
-    const startWheel = this._wheelDeg;
-    const endWheel = startWheel + wheelTurns + deltaToTarget;
-
-    // Ball starts on outer track and spins counter-clockwise faster, dropping inward into pocket (angle 0 deg = top!)
-    const startBall = this._ballDeg;
-    const ballTurns = reduced ? -360 : -360 * 5;
-    const endBall = startBall + ballTurns - ((startBall % 360) + 360) % 360;
-
+    this._ballRadius = RL_TRACK_RADIUS;
     this._spinning = true;
     this.lastCtx?.onAnimationStateChange?.(true);
     this._renderNow();
 
     if (!hasRaf) {
       this._fallbackTimer = setTimeout(() => {
-        this._wheelDeg = endWheel;
-        this._ballDeg = endBall;
-        this._ballRadius = 104;
+        const endPose = sampleRouletteSpinPlan(plan, 1);
+        this._wheelDeg = ((endPose.wheelDeg % 360) + 360) % 360;
+        this._ballDeg = ((endPose.ballDeg % 360) + 360) % 360;
+        this._ballRadius = RL_POCKET_RADIUS;
         this._spinning = false;
         this._settledSpinSeq = spin.seq;
         this._fallbackTimer = null;
@@ -229,24 +226,11 @@ export class RouletteView {
 
     const startTime = performance.now();
     const tick = (now) => {
-      const t = Math.min(1, (now - startTime) / duration);
-      // Smooth cubic ease-out for wheel
-      const easeWheel = 1 - Math.pow(1 - t, 3);
-      // Slightly sharper quartic ease-out for ball so it decelerates dramatically
-      const easeBall = 1 - Math.pow(1 - t, 3.6);
-
-      this._wheelDeg = startWheel + (endWheel - startWheel) * easeWheel;
-      this._ballDeg = startBall + (endBall - startBall) * easeBall;
-
-      // Ball stays on outer track (152) until t=0.58, then spirals inward to pocket ring (104) with slight settle bounce
-      if (t < 0.58) {
-        this._ballRadius = 152;
-      } else {
-        const dropT = Math.min(1, (t - 0.58) / 0.34);
-        const dropEase = 1 - Math.pow(1 - dropT, 2.4);
-        const bounce = dropT >= 1 ? Math.sin(((t - 0.92) / 0.08) * Math.PI) * 3.5 : 0;
-        this._ballRadius = 152 - (152 - 104) * dropEase + bounce;
-      }
+      const t = Math.min(1, (now - startTime) / plan.durationMs);
+      const pose = sampleRouletteSpinPlan(plan, t);
+      this._wheelDeg = pose.wheelDeg;
+      this._ballDeg = pose.ballDeg;
+      this._ballRadius = pose.ballRadius;
 
       // Live lightweight DOM transform update (60fps smooth without innerHTML rebuild!)
       const rotor = this.tableEl.querySelector('#rl-wheel-rotor');
@@ -264,9 +248,9 @@ export class RouletteView {
         this._rafId = requestAnimationFrame(tick);
       } else {
         this._rafId = null;
-        this._wheelDeg = endWheel % 360;
-        this._ballDeg = 0;
-        this._ballRadius = 104;
+        this._wheelDeg = ((pose.wheelDeg % 360) + 360) % 360;
+        this._ballDeg = ((pose.ballDeg % 360) + 360) % 360;
+        this._ballRadius = RL_POCKET_RADIUS;
         this._spinning = false;
         this._settledSpinSeq = spin.seq;
         this.lastCtx?.onAnimationStateChange?.(false);
@@ -381,10 +365,15 @@ export class RouletteView {
 
     if (state.lastSpin && this._settledSpinSeq < state.spinSeq && !this._spinning) {
       this._settledSpinSeq = state.spinSeq;
-      const pocketOffsetDeg = state.lastSpin.wheelIndex * SLICE_DEG;
-      this._wheelDeg = (360 - pocketOffsetDeg) % 360;
-      this._ballDeg = 0;
-      this._ballRadius = 104;
+      const plan = createRouletteSpinPlan({
+        wheelIndex: state.lastSpin.wheelIndex,
+        seed: state.seed ?? 1,
+        spinSeq: state.lastSpin.seq ?? state.spinSeq ?? 1,
+      });
+      const endPose = sampleRouletteSpinPlan(plan, 1);
+      this._wheelDeg = ((endPose.wheelDeg % 360) + 360) % 360;
+      this._ballDeg = ((endPose.ballDeg % 360) + 360) % 360;
+      this._ballRadius = RL_POCKET_RADIUS;
     }
 
     this._renderNow();

@@ -5,9 +5,13 @@ import {
   RL_INITIAL_CHIPS,
   RL_WHEEL_ORDER,
   RL_RED_NUMBERS,
+  RL_TRACK_RADIUS,
+  RL_POCKET_RADIUS,
   getPocketColor,
   describePocket,
   evaluateRouletteBet,
+  createRouletteSpinPlan,
+  sampleRouletteSpinPlan,
   RouletteModel,
 } from '../../src/games/roulette/RouletteModel.js';
 import { createGame } from '../../src/games/roulette/index.js';
@@ -215,4 +219,128 @@ test('Roulette createGame factory instantiates model and renders view cleanly', 
     roomPhase: 'playing',
   });
   view.destroy();
+});
+
+function angularDiffMod360(a, b) {
+  const diff = (((a - b) % 360) + 540) % 360 - 180;
+  return Math.abs(diff);
+}
+
+test('createRouletteSpinPlan varies duration and motion deterministically per spin', () => {
+  const plans = [];
+  for (let seq = 1; seq <= 24; seq += 1) {
+    plans.push(createRouletteSpinPlan({
+      wheelIndex: (seq * 7) % RL_WHEEL_ORDER.length,
+      seed: 90210,
+      spinSeq: seq,
+      startWheelDeg: seq * 37,
+      startBallDeg: seq * 53,
+      reduced: false,
+    }));
+  }
+
+  // Deterministic for identical inputs
+  const replay = createRouletteSpinPlan({
+    wheelIndex: 7,
+    seed: 90210,
+    spinSeq: 1,
+    startWheelDeg: 37,
+    startBallDeg: 53,
+    reduced: false,
+  });
+  assert.deepEqual(replay, plans[0]);
+
+  const durations = plans.map((p) => p.durationMs);
+  const minDur = Math.min(...durations);
+  const maxDur = Math.max(...durations);
+  assert.ok(minDur >= 4800 && maxDur <= 8200, `full durations should stay in 4800..8200ms, got ${minDur}..${maxDur}`);
+  assert.ok(maxDur - minDur >= 1400, `durations should vary meaningfully, got spread ${maxDur - minDur}ms`);
+
+  // Motion variety: directions, rest angles, drop timings, bounce counts, ball laps
+  const dirs = new Set(plans.map((p) => p.wheelDir));
+  assert.equal(dirs.size, 2, 'wheel spin direction should vary between clockwise and counter-clockwise');
+  const bounceCounts = new Set(plans.map((p) => p.bounceCount));
+  assert.ok(bounceCounts.size >= 2, 'pocket bounce count should vary across spins');
+  const restAngles = plans.map((p) => p.finalRestAngle);
+  assert.ok(Math.max(...restAngles) - Math.min(...restAngles) > 180, 'final resting angle should vary around the wheel');
+  for (const p of plans) {
+    assert.equal(p.ballDir, -p.wheelDir, 'ball must always counter-rotate relative to wheel');
+    assert.ok(p.ballLaps >= 6, `full spin should orbit at least 6 laps, got ${p.ballLaps}`);
+  }
+
+  // Reduced motion stays brisk while still varying slightly
+  const reducedPlans = Array.from({ length: 12 }, (_, i) => createRouletteSpinPlan({
+    wheelIndex: i % 37,
+    seed: 42,
+    spinSeq: i + 1,
+    reduced: true,
+  }));
+  for (const rp of reducedPlans) {
+    assert.ok(rp.durationMs >= 900 && rp.durationMs <= 1300, `reduced duration ${rp.durationMs} out of bounds`);
+  }
+});
+
+test('sampleRouletteSpinPlan orbits smoothly, bounces into exact winning pocket, and co-rotates to rest', () => {
+  const sliceDeg = 360 / RL_WHEEL_ORDER.length;
+
+  for (let wheelIndex = 0; wheelIndex < RL_WHEEL_ORDER.length; wheelIndex += 1) {
+    const plan = createRouletteSpinPlan({
+      wheelIndex,
+      seed: 7777 + wheelIndex * 13,
+      spinSeq: wheelIndex + 1,
+      startWheelDeg: (wheelIndex * 41) % 360,
+      startBallDeg: (wheelIndex * 89) % 360,
+      reduced: false,
+    });
+
+    const start = sampleRouletteSpinPlan(plan, 0);
+    const mid = sampleRouletteSpinPlan(plan, 0.5);
+    const atDrop = sampleRouletteSpinPlan(plan, plan.uDrop);
+    const atCapture = sampleRouletteSpinPlan(plan, plan.uCapture);
+    const end = sampleRouletteSpinPlan(plan, 1);
+
+    // Starts on outer track
+    assert.equal(start.ballRadius, RL_TRACK_RADIUS);
+    // Ball does NOT burn >85% of its travel in the first half (sustained multi-second orbit!)
+    const totalBallBeforeCapture = Math.abs(plan.captureBallAngle - plan.startBall);
+    const travelAtHalfCapture = Math.abs(sampleRouletteSpinPlan(plan, plan.uCapture * 0.5).ballDeg - start.ballDeg);
+    const ratioAtHalf = travelAtHalfCapture / totalBallBeforeCapture;
+    assert.ok(
+      ratioAtHalf >= 0.55 && ratioAtHalf <= 0.82,
+      `ball should decelerate gradually (ratio at half capture = ${ratioAtHalf.toFixed(3)})`,
+    );
+
+    // Still orbiting on outer track right up to uDrop
+    assert.ok(Math.abs(atDrop.ballRadius - RL_TRACK_RADIUS) < 0.01);
+
+    // At uCapture, ball meets exact winning pocket angle and pocket radius
+    const pocketAtCapture = atCapture.wheelDeg + wheelIndex * sliceDeg;
+    assert.ok(angularDiffMod360(atCapture.ballDeg, pocketAtCapture) < 0.05);
+    assert.ok(Math.abs(atCapture.ballRadius - RL_POCKET_RADIUS) < 0.05);
+
+    // After uCapture, wheel keeps turning and carries the ball inside the pocket!
+    assert.ok(Math.abs(end.wheelDeg - atCapture.wheelDeg) > 10, 'wheel should still coast after capture');
+    const postMid = sampleRouletteSpinPlan(plan, (plan.uCapture + 1) / 2);
+    const pocketAtPostMid = postMid.wheelDeg + wheelIndex * sliceDeg;
+    assert.ok(
+      angularDiffMod360(postMid.ballDeg, pocketAtPostMid) < sliceDeg * 0.5,
+      'captured ball must stay inside winning pocket while co-rotating',
+    );
+
+    // At u = 1, ball sits centered in winning pocket at finalRestAngle and RL_POCKET_RADIUS
+    const pocketAtEnd = end.wheelDeg + wheelIndex * sliceDeg;
+    assert.ok(angularDiffMod360(end.ballDeg, pocketAtEnd) < 0.001);
+    assert.ok(angularDiffMod360(end.ballDeg, plan.finalRestAngle) < 0.001);
+    assert.equal(end.ballRadius, RL_POCKET_RADIUS);
+    assert.ok(mid.wheelDeg !== start.wheelDeg);
+
+    // Check continuity across phase boundaries (uDrop and uCapture)
+    const eps = 1e-4;
+    for (const boundary of [plan.uDrop, plan.uCapture]) {
+      const before = sampleRouletteSpinPlan(plan, boundary - eps);
+      const after = sampleRouletteSpinPlan(plan, boundary + eps);
+      assert.ok(Math.abs(after.ballRadius - before.ballRadius) < 1.5, `radius jump at ${boundary}`);
+      assert.ok(angularDiffMod360(after.ballDeg, before.ballDeg) < 3.0, `angle jump at ${boundary}`);
+    }
+  }
 });

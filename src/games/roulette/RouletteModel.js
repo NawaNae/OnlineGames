@@ -3,6 +3,8 @@ import { createPRNG } from '../../core/prng.js';
 
 export const RL_VALID_PLAYER_COUNTS = Object.freeze([1, 2, 3, 4]);
 export const RL_INITIAL_CHIPS = 1000;
+export const RL_TRACK_RADIUS = 152;
+export const RL_POCKET_RADIUS = 104;
 
 // Authentic single-zero European Roulette wheel sequence (clockwise from 0)
 // 37 pockets total: ONE green (0), 18 red, 18 black
@@ -174,6 +176,188 @@ export function evaluateRouletteBet(bet, landedNumber) {
     payout,
     netProfit,
     reason,
+  };
+}
+
+function normalizeDeg(deg) {
+  return ((deg % 360) + 360) % 360;
+}
+
+/**
+ * Build a deterministic yet organically varied roulette wheel & ball motion plan.
+ * Phases:
+ *  1) [0, uDrop): Ball cruises briskly on outer track opposite to rotor with realistic friction.
+ *  2) [uDrop, uCapture): Ball spirals inward, optionally clips a diamond deflector, and hops/bounces across frets.
+ *  3) [uCapture, 1]: Ball settles into the exact winning pocket and co-rotates as the rotor coasts to rest.
+ */
+export function createRouletteSpinPlan({
+  wheelIndex = 0,
+  seed = 1,
+  spinSeq = 1,
+  startWheelDeg = 0,
+  startBallDeg = 0,
+  reduced = false,
+} = {}) {
+  const sliceDeg = 360 / RL_WHEEL_ORDER.length;
+  const mix = (
+    (Number(seed) || 1)
+    ^ Math.imul((Number(spinSeq) || 1) + 17, 2654435761)
+    ^ Math.imul((Number(wheelIndex) || 0) + 31, 2246822519)
+  ) >>> 0;
+  const rand = createPRNG(mix || 1);
+  const range = (min, max) => min + rand() * (max - min);
+
+  const durationMs = reduced
+    ? Math.round(range(900, 1300))
+    : Math.round(range(4800, 8200));
+
+  const wheelDir = rand() < 0.5 ? 1 : -1;
+  const ballDir = -wheelDir;
+  const finalRestAngle = range(0, 360);
+
+  const wheelTurns = reduced ? Math.floor(range(1, 3)) : Math.floor(range(3, 6));
+  const wheelDecelExp = range(1.55, 1.85);
+
+  const uDrop = reduced ? range(0.44, 0.56) : range(0.46, 0.58);
+  const uCapture = Math.min(0.86, Math.max(uDrop + 0.22, range(0.76, 0.86)));
+
+  const pocketOffsetDeg = wheelIndex * sliceDeg;
+  const targetWheelMod = normalizeDeg(finalRestAngle - pocketOffsetDeg);
+  const startWheel = Number(startWheelDeg) || 0;
+  const startWheelMod = normalizeDeg(startWheel);
+  const wheelExtra = wheelDir === 1
+    ? normalizeDeg(targetWheelMod - startWheelMod)
+    : normalizeDeg(startWheelMod - targetWheelMod);
+  const endWheel = startWheel + wheelDir * (wheelTurns * 360 + wheelExtra);
+
+  // Rotor angle at capture instant -> exact winning pocket world angle at uCapture
+  const easeWheelAtCapture = 1 - Math.pow(1 - uCapture, wheelDecelExp);
+  const captureWheelDeg = startWheel + (endWheel - startWheel) * easeWheelAtCapture;
+  const capturePocketMod = normalizeDeg(captureWheelDeg + pocketOffsetDeg);
+
+  // Scale ball laps with free-orbit time so briskness stays authentic across short & long spins
+  const freeOrbitSec = (durationMs * uCapture) / 1000;
+  const ballLaps = reduced
+    ? Math.round(range(2, 3))
+    : Math.max(6, Math.round(freeOrbitSec * range(1.4, 1.85)));
+  const ballDecelExp = range(1.8, 2.25);
+  const ballResidual = range(0.08, 0.18);
+
+  const startBall = Number(startBallDeg) || 0;
+  const startBallMod = normalizeDeg(startBall);
+  const ballExtra = ballDir === 1
+    ? normalizeDeg(capturePocketMod - startBallMod)
+    : normalizeDeg(startBallMod - capturePocketMod);
+  const captureBallAngle = startBall + ballDir * (ballLaps * 360 + ballExtra);
+
+  // Drop spiral, deflector scatter, and fret bounce parameters
+  const dImpact = range(0.38, 0.54);
+  const dropExp = range(1.5, 2.2);
+  const deflectorAt = range(0.12, Math.min(0.28, dImpact - 0.11));
+  const hasDeflectorHit = rand() < 0.78;
+  const deflectorRadKick = hasDeflectorHit ? range(3.5, 9.0) : 0;
+  const deflectorAngKick = hasDeflectorHit ? (rand() < 0.5 ? 1 : -1) * range(3.0, 8.5) : 0;
+
+  const bounceCount = reduced ? 2 : Math.floor(range(2, 6));
+  const bounceAmp = reduced ? range(5, 9) : range(11, 20);
+  const bounceDecay = range(0.48, 0.64);
+  const fretJitterAmp = reduced ? 1.4 : range(2.5, 5.8);
+
+  // Post-capture rattle inside the winning pocket (strictly within half pocket width)
+  const settleAngAmp = ballDir * range(1.6, 3.0);
+  const settleRadAmp = range(2.0, 4.6);
+  const settleCycles = Math.floor(range(2, 4));
+
+  return {
+    wheelIndex,
+    durationMs,
+    wheelDir,
+    ballDir,
+    finalRestAngle,
+    startWheel,
+    endWheel,
+    wheelTurns,
+    wheelDecelExp,
+    uDrop,
+    uCapture,
+    captureWheelDeg,
+    startBall,
+    captureBallAngle,
+    ballLaps,
+    ballDecelExp,
+    ballResidual,
+    dImpact,
+    dropExp,
+    deflectorAt,
+    deflectorRadKick,
+    deflectorAngKick,
+    bounceCount,
+    bounceAmp,
+    bounceDecay,
+    fretJitterAmp,
+    settleAngAmp,
+    settleRadAmp,
+    settleCycles,
+  };
+}
+
+export function sampleRouletteSpinPlan(plan, rawU) {
+  const u = Math.max(0, Math.min(1, Number(rawU) || 0));
+  const easeWheel = 1 - Math.pow(1 - u, plan.wheelDecelExp);
+  const wheelDeg = plan.startWheel + (plan.endWheel - plan.startWheel) * easeWheel;
+
+  if (u < plan.uCapture) {
+    const s = u / plan.uCapture;
+    const c = plan.ballResidual;
+    const p = (1 - Math.pow(1 - s, plan.ballDecelExp) + c * s) / (1 + c);
+    let ballDeg = plan.startBall + (plan.captureBallAngle - plan.startBall) * p;
+    let ballRadius = RL_TRACK_RADIUS;
+
+    if (u >= plan.uDrop) {
+      const d = (u - plan.uDrop) / (plan.uCapture - plan.uDrop);
+
+      let deflectorPulse = 0;
+      if (plan.deflectorRadKick > 0) {
+        const dist = Math.abs(d - plan.deflectorAt) / 0.08;
+        if (dist < 1) {
+          deflectorPulse = 0.5 * (1 + Math.cos(Math.PI * dist));
+        }
+      }
+
+      if (d < plan.dImpact) {
+        const q = d / plan.dImpact;
+        const spiral = Math.pow(q, plan.dropExp);
+        ballRadius = Math.min(
+          160,
+          RL_TRACK_RADIUS - (RL_TRACK_RADIUS - RL_POCKET_RADIUS) * spiral + deflectorPulse * plan.deflectorRadKick,
+        );
+        ballDeg += deflectorPulse * plan.deflectorAngKick;
+      } else {
+        const bNorm = (d - plan.dImpact) / (1 - plan.dImpact);
+        const seg = bNorm * plan.bounceCount;
+        const idx = Math.min(plan.bounceCount - 1, Math.floor(seg));
+        const local = Math.max(0, Math.min(1, seg - idx));
+        const decay = Math.pow(plan.bounceDecay, idx);
+        ballRadius = RL_POCKET_RADIUS + plan.bounceAmp * decay * 4 * local * (1 - local);
+        const sign = idx % 2 === 0 ? 1 : -0.7;
+        ballDeg += plan.fretJitterAmp * decay * Math.sin(local * Math.PI) * sign;
+      }
+    }
+
+    return { wheelDeg, ballDeg, ballRadius };
+  }
+
+  // Captured in winning pocket: co-rotate with wheel + damped settle rattle
+  const s = (u - plan.uCapture) / (1 - plan.uCapture);
+  const envelope = (1 - s) * Math.exp(-4.5 * s);
+  const osc = Math.sin(s * Math.PI * plan.settleCycles);
+  const rattleAng = plan.settleAngAmp * envelope * osc;
+  const rattleRad = plan.settleRadAmp * envelope * Math.abs(osc);
+
+  return {
+    wheelDeg,
+    ballDeg: plan.captureBallAngle + (wheelDeg - plan.captureWheelDeg) + rattleAng,
+    ballRadius: RL_POCKET_RADIUS + rattleRad,
   };
 }
 
