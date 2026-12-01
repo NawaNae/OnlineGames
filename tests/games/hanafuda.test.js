@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HanafudaModel, HANAFUDA_DECK, evaluateYaku } from '../../src/games/hanafuda/HanafudaModel.js';
+import {
+  HANAFUDA_ART_VIEWBOX,
+  MONTH_ACCENTS,
+  renderHanafudaArtwork,
+} from '../../src/games/hanafuda/HanafudaArt.js';
 
 test('Hanafuda deck has 48 unique cards across 12 months and deals deterministically', () => {
   assert.equal(HANAFUDA_DECK.length, 48);
@@ -151,4 +156,48 @@ test('Hanafuda handles matching capture, choice when 2 field cards match, and Ko
   const end = gShobu.getState();
   assert.equal(end.winner, 0);
   assert.equal(end.finalScore.points, 5);
+});
+
+test('Hanafuda artwork renders authentic month botanicals and distinct special motifs for all 48 cards', () => {
+  assert.equal(HANAFUDA_ART_VIEWBOX, '0 0 80 104');
+  for (let m = 1; m <= 12; m += 1) {
+    assert.ok(MONTH_ACCENTS[m], `month ${m} accent color exists`);
+  }
+
+  const chaffArtByMonth = new Map();
+  const specialArtSet = new Set();
+
+  for (const card of HANAFUDA_DECK) {
+    const svg = renderHanafudaArtwork(card);
+    assert.equal(typeof svg, 'string');
+    assert.ok(svg.length > 80, `card ${card.id} (${card.name}) should render rich SVG artwork`);
+    assert.ok(svg.includes(`data-plant="${card.month}"`), `card ${card.id} should include month ${card.month} plant layer`);
+
+    if (card.type === 'chaff') {
+      assert.ok(svg.includes('data-rank="chaff"'), `chaff card ${card.id} should mark subtle chaff layer`);
+      if (!chaffArtByMonth.has(card.month)) {
+        chaffArtByMonth.set(card.month, svg);
+      }
+    } else {
+      assert.ok(svg.includes(`data-motif="${card.art}"`), `special card ${card.id} should render motif ${card.art}`);
+      specialArtSet.add(`${card.month}:${card.art}:${svg}`);
+    }
+  }
+
+  // Every month's chaff plant must be visually distinct from every other month
+  const uniqueChaffSvgs = new Set(chaffArtByMonth.values());
+  assert.equal(uniqueChaffSvgs.size, 12, 'all 12 months should have distinct botanical chaff art');
+
+  // All 24 special cards (5 bright + 9 animal + 10 ribbon across distinct months) are distinct
+  assert.equal(specialArtSet.size, 24, 'all 24 special cards should render distinct combined artworks');
+
+  // Spot-check iconic motifs requested: crane+sun, moon, rainman+umbrella+frog, phoenix, boar, deer, butterfly, sake
+  assert.ok(renderHanafudaArtwork(HANAFUDA_DECK.find((c) => c.id === '1-1')).includes('data-motif="crane"'));
+  assert.ok(renderHanafudaArtwork(HANAFUDA_DECK.find((c) => c.id === '8-1')).includes('data-motif="moon"'));
+  assert.ok(renderHanafudaArtwork(HANAFUDA_DECK.find((c) => c.id === '11-1')).includes('data-motif="rainman"'));
+  assert.ok(renderHanafudaArtwork(HANAFUDA_DECK.find((c) => c.id === '12-1')).includes('data-motif="phoenix"'));
+  assert.ok(renderHanafudaArtwork(HANAFUDA_DECK.find((c) => c.id === '7-1')).includes('data-motif="boar"'));
+  assert.ok(renderHanafudaArtwork(HANAFUDA_DECK.find((c) => c.id === '10-1')).includes('data-motif="deer"'));
+  assert.ok(renderHanafudaArtwork(HANAFUDA_DECK.find((c) => c.id === '6-1')).includes('data-motif="butterfly"'));
+  assert.ok(renderHanafudaArtwork(HANAFUDA_DECK.find((c) => c.id === '9-1')).includes('壽'));
 });

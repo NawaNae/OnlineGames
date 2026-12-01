@@ -4,56 +4,26 @@ import {
   MONTH_NAMES,
   TYPE_LABELS,
 } from './HanafudaModel.js';
+import {
+  HANAFUDA_ART_VIEWBOX,
+  MONTH_ACCENTS,
+  renderHanafudaArtwork,
+} from './HanafudaArt.js';
 import { renderPlayerHudStrip } from '../../ui/PlayerHud.js';
 import { CardFlightManager } from '../shared/cardMotion.js';
 
 const CARD_BY_ID = new Map(HANAFUDA_DECK.map((c) => [c.id, c]));
-
-const MONTH_COLORS = [
-  '', '#1f5f3b', '#be185d', '#e11d48', '#6d28d9', '#2563eb', '#db2777',
-  '#b45309', '#334155', '#d97706', '#c2410c', '#0f766e', '#7e22ce',
-];
-
-function renderCardArtwork(card) {
-  const accent = MONTH_COLORS[card.month] || '#991b1b';
-  switch (card.art) {
-    case 'crane':
-      return `<circle cx="34" cy="20" r="10" fill="#dc2626"/><path d="M12 52 Q26 30 40 46 Q46 52 48 56" fill="none" stroke="#166534" stroke-width="5" stroke-linecap="round"/><path d="M18 38 Q28 24 38 35 Q30 40 18 38 Z" fill="#fff" stroke="#1e293b" stroke-width="1.4"/>`;
-    case 'curtain':
-      return `<circle cx="28" cy="18" r="14" fill="#fda4af" opacity="0.75"/><rect x="8" y="34" width="40" height="22" rx="2" fill="#dc2626"/><path d="M8 38 H48 M18 34 V56 M38 34 V56" stroke="#fef08a" stroke-width="2"/>`;
-    case 'moon':
-      return `<rect x="4" y="4" width="48" height="32" fill="#991b1b"/><circle cx="24" cy="20" r="11" fill="#fef9c3"/><path d="M4 58 Q28 26 52 58 Z" fill="#18181b"/>`;
-    case 'rainman':
-      return `<path d="M8 8 L14 54 M44 8 L40 54" stroke="#15803d" stroke-width="3"/><circle cx="28" cy="28" r="12" fill="#f59e0b"/><path d="M16 48 Q28 36 40 48" stroke="#1e293b" stroke-width="4" fill="none"/>`;
-    case 'phoenix':
-      return `<path d="M10 46 Q28 14 46 46" fill="none" stroke="#eab308" stroke-width="5"/><circle cx="28" cy="22" r="8" fill="#dc2626"/><path d="M16 54 Q28 42 40 54" stroke="#7e22ce" stroke-width="4" fill="none"/>`;
-    case 'red-ribbon':
-      return `<rect x="16" y="10" width="24" height="40" rx="3" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.5"/><path d="M24 18 V42 M32 20 V40" stroke="#fef3c7" stroke-width="2" stroke-linecap="round"/>`;
-    case 'blue-ribbon':
-      return `<rect x="16" y="10" width="24" height="40" rx="3" fill="#1d4ed8" stroke="#1e3a8a" stroke-width="1.5"/><path d="M22 18 H34 M22 28 H34 M22 38 H34" stroke="#dbeafe" stroke-width="2" stroke-linecap="round"/>`;
-    case 'plain-ribbon':
-      return `<rect x="16" y="10" width="24" height="40" rx="3" fill="#ea580c" stroke="#7c2d12" stroke-width="1.5"/><path d="M20 22 H36 M20 34 H36" stroke="#ffedd5" stroke-width="1.6"/>`;
-    case 'sake':
-      return `<ellipse cx="28" cy="36" rx="15" ry="9" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.5"/><text x="28" y="40" text-anchor="middle" font-size="11" font-weight="800" fill="#fef08a">壽</text><circle cx="28" cy="18" r="8" fill="#f59e0b"/>`;
-    case 'butterfly':
-      return `<ellipse cx="21" cy="26" rx="9" ry="11" fill="#f59e0b" stroke="#78350f"/><ellipse cx="35" cy="26" rx="9" ry="11" fill="#f59e0b" stroke="#78350f"/><circle cx="28" cy="48" r="9" fill="#db2777"/>`;
-    case 'boar':
-      return `<ellipse cx="28" cy="36" rx="15" ry="10" fill="#78350f"/><circle cx="38" cy="34" r="5" fill="#451a03"/><path d="M12 16 Q28 24 44 16" stroke="#15803d" stroke-width="3.5" fill="none"/>`;
-    case 'deer':
-      return `<ellipse cx="28" cy="38" rx="12" ry="9" fill="#b45309"/><circle cx="34" cy="24" r="5" fill="#b45309"/><path d="M14 14 L22 22 M42 14 L34 22" stroke="#dc2626" stroke-width="3.5" stroke-linecap="round"/>`;
-    default:
-      return `<circle cx="28" cy="24" r="11" fill="${accent}" opacity="0.82"/><path d="M12 50 Q28 32 44 50" fill="none" stroke="${accent}" stroke-width="5" stroke-linecap="round"/>`;
-  }
-}
 
 function renderCardHtml(card, { interactive = false, selected = false, matchable = false, compact = false, zone = '', extraClass = '' } = {}) {
   if (card.hidden) {
     return `<div class="hf-card back ${compact ? 'compact' : ''}" aria-label="背面花牌"></div>`;
   }
   const tag = interactive ? 'button' : 'div';
+  const ribbonCls = card.type === 'ribbon' && card.ribbonType ? `ribbon-${card.ribbonType}` : '';
   const cls = [
     'hf-card',
     `type-${card.type}`,
+    ribbonCls,
     compact ? 'compact' : '',
     selected ? 'selected' : '',
     matchable ? 'matchable' : '',
@@ -63,13 +33,19 @@ function renderCardHtml(card, { interactive = false, selected = false, matchable
     `data-month="${card.month}"`,
     interactive ? `type="button" data-zone="${zone}" data-card-id="${card.id}"` : '',
   ].filter(Boolean).join(' ');
+  const accent = MONTH_ACCENTS[card.month] || '#57534e';
+  const badgeCls = [
+    'hf-type-badge',
+    card.type,
+    ribbonCls,
+  ].filter(Boolean).join(' ');
   return `
-    <${tag} class="${cls}" ${attrs} title="${MONTH_NAMES[card.month]} · ${card.name} (${TYPE_LABELS[card.type]})">
+    <${tag} class="${cls}" ${attrs} style="--hf-month-accent:${accent}" title="${MONTH_NAMES[card.month]} · ${card.name} (${TYPE_LABELS[card.type]})">
       <div class="hf-card-top">
         <span class="hf-month">${card.month}月</span>
-        <span class="hf-type-badge ${card.type}">${TYPE_LABELS[card.type]}</span>
+        <span class="${badgeCls}">${TYPE_LABELS[card.type]}</span>
       </div>
-      <svg class="hf-art" viewBox="0 0 56 60" aria-hidden="true">${renderCardArtwork(card)}</svg>
+      <svg class="hf-art" viewBox="${HANAFUDA_ART_VIEWBOX}" aria-hidden="true">${renderHanafudaArtwork(card)}</svg>
       <div class="hf-card-name">${card.name}</div>
     </${tag}>
   `;
@@ -126,7 +102,10 @@ function renderYakuReferencePanel(capturedCards = []) {
             chipsHtml = entry.cardIds.map((id) => {
               const c = CARD_BY_ID.get(id);
               const has = ownedIds.has(id);
-              return `<span class="hf-guide-chip ${has ? 'owned' : ''}">${has ? '✓ ' : ''}${c ? `${c.month}月${c.name}` : id}</span>`;
+              const thumb = c
+                ? `<svg class="hf-guide-thumb" viewBox="${HANAFUDA_ART_VIEWBOX}" aria-hidden="true">${renderHanafudaArtwork(c)}</svg>`
+                : '';
+              return `<span class="hf-guide-chip ${has ? 'owned' : ''}">${thumb}<span>${has ? '✓ ' : ''}${c ? `${c.month}月${c.name}` : id}</span></span>`;
             }).join('');
           } else if (entry.countType) {
             const cur = counts[entry.countType] || 0;
@@ -145,6 +124,23 @@ function renderYakuReferencePanel(capturedCards = []) {
           `;
         }).join('')}
       </div>
+      <details class="hf-deck-atlas">
+        <summary>🎴 展開全 12 月花牌圖鑑（48 張 · 依月份認識光／種／短／素）</summary>
+        <div class="hf-atlas-grid">
+          ${Array.from({ length: 12 }, (_, idx) => {
+            const m = idx + 1;
+            const mCards = HANAFUDA_DECK.filter((c) => c.month === m);
+            return `
+              <div class="hf-atlas-month">
+                <div class="hf-atlas-month-title">${MONTH_NAMES[m]}</div>
+                <div class="hf-atlas-cards">
+                  ${mCards.map((c) => renderCardHtml(c)).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </details>
     </div>
   `;
 }
