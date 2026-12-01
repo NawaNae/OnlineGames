@@ -3543,22 +3543,8 @@ button.pr-card:hover {
 }
 
 /* ==========================================================================
-   Fullscreen & Mobile Landscape Viewport Scaling for All Boards
+   Mobile Landscape Viewport Scaling (Non-Fullscreen)
    ========================================================================== */
-body.is-game-fullscreen .xq-board {
-  width: min(490px, 92vw, calc((100dvh - 110px) * 0.9));
-}
-
-body.is-game-fullscreen .ch-board,
-body.is-game-fullscreen .go-board,
-body.is-game-fullscreen .rv-board {
-  width: min(560px, 92vw, calc(100dvh - 110px));
-}
-
-body.is-game-fullscreen .bs-grid {
-  width: min(380px, 88vw, calc(100dvh - 150px));
-}
-
 @media (orientation: landscape) and (max-height: 540px) {
   .xq-board {
     width: min(460px, calc((100dvh - 120px) * 0.9));
@@ -5776,7 +5762,7 @@ button.pc-card:disabled {
 }
 
 .rl-gacha-card {
-  width: min(440px, 100%);
+  width: min(500px, 100%);
   max-height: 100%;
   background: var(--bg-surface);
   border: 2px solid rgba(245, 158, 11, 0.6);
@@ -5812,12 +5798,12 @@ button.pc-card:disabled {
 }
 
 .rl-wheel-wrap.rl-gacha-wheel {
-  width: min(82vw, 44dvh, 340px);
+  width: min(86vw, 48dvh, 420px);
   flex-shrink: 0;
 }
 
 .rl-gacha-overlay.is-spinning .rl-wheel-wrap.rl-gacha-wheel {
-  width: min(88vw, 56dvh, 400px);
+  width: min(90vw, 58dvh, 480px);
   transition: width 260ms ease;
 }
 
@@ -5843,59 +5829,87 @@ button.pc-card:disabled {
 
 /* ==========================================================================
    Unified Fullscreen Portrait & Landscape Layout Engine (All 20 Built-in Games)
+   Tier-aware via body[data-fs-tier="large"|"medium"|"compact"]:
+   - large / medium (Desktop & Tablet): expand boards, cards, dice & wheel larger than normal
+   - compact (Mobile Portrait & Mobile Landscape): zero-scroll compact layout
    ========================================================================== */
 
-/* Shared fullscreen compact controls & touch targets */
+/* Shared fullscreen controls & touch targets */
 body.is-game-fullscreen .board-frame {
-  padding: 6px;
+  padding: 8px;
   max-width: 100%;
 }
 
 body.is-game-fullscreen .game-controls-bar {
-  margin-bottom: 4px;
-  gap: 5px;
-  font-size: 0.78rem;
+  margin-bottom: 6px;
+  gap: 6px;
+  font-size: 0.84rem;
 }
 
 body.is-game-fullscreen .score-summary {
-  margin-top: 4px;
-  font-size: 0.74rem;
-  line-height: 1.3;
+  margin-top: 6px;
+  font-size: 0.82rem;
+  line-height: 1.35;
   text-align: center;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .board-frame {
+  padding: 5px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .game-controls-bar {
+  margin-bottom: 4px;
+  gap: 5px;
+  font-size: 0.76rem;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .score-summary {
+  margin-top: 4px;
+  font-size: 0.72rem;
+  line-height: 1.3;
 }
 
 body.is-game-fullscreen button {
   touch-action: manipulation;
 }
 
-/* ---- Category A: Pure Board Games (Portrait Fullscreen Maximized) ---- */
+/* ---- Category A: Pure Board Games (Maximized across Portrait & Landscape) ---- */
 body.is-game-fullscreen .xq-board {
   width: min(
-    calc(var(--fs-stage-w, 94dvw) - 18px),
-    calc((var(--fs-stage-h, 88dvh) - 24px) * 0.9)
+    calc(var(--fs-stage-w, 96dvw) - 16px),
+    calc((var(--fs-stage-h, 90dvh) - 18px) * 0.9)
   );
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .xq-piece,
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .bq-piece {
+  font-size: clamp(1.25rem, 3.2vmin, 2.35rem);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .jq-tile {
+  font-size: clamp(0.76rem, 1.45vmin, 1.18rem);
 }
 
 body.is-game-fullscreen .ch-board,
 body.is-game-fullscreen .go-board,
 body.is-game-fullscreen .rv-board {
   width: min(
-    calc(var(--fs-stage-w, 94dvw) - 18px),
-    calc(var(--fs-stage-h, 88dvh) - 86px)
+    calc(var(--fs-stage-w, 96dvw) - 16px),
+    calc(var(--fs-stage-h, 90dvh) - 82px)
   );
 }
 
 body.is-game-fullscreen .cc-board {
   width: min(
-    calc(var(--fs-stage-w, 94dvw) - 24px),
-    calc(var(--fs-stage-h, 88dvh) - 104px)
+    calc(var(--fs-stage-w, 96dvw) - 18px),
+    calc(var(--fs-stage-h, 90dvh) - 96px)
   );
 }
 
 body.is-game-fullscreen .bq-frame:not(.is-vertical) {
   width: min(
-    calc(var(--fs-stage-w, 94dvw) - 8px),
-    calc((var(--fs-stage-h, 88dvh) - 100px) * 2)
+    calc(var(--fs-stage-w, 96dvw) - 12px),
+    calc((var(--fs-stage-h, 90dvh) - 96px) * 2)
   );
 }
 
@@ -5906,40 +5920,42 @@ body.is-game-fullscreen .bq-board:not(.is-vertical) {
 
 body.is-game-fullscreen .bq-board.is-vertical {
   width: min(
-    calc(var(--fs-stage-w, 94dvw) - 20px),
-    calc((var(--fs-stage-h, 88dvh) - 116px) * 0.5)
+    calc(var(--fs-stage-w, 96dvw) - 18px),
+    calc((var(--fs-stage-h, 90dvh) - 112px) * 0.5)
   );
 }
 
 body.is-game-fullscreen .jq-board:not(.is-horizontal) {
   width: min(
-    calc(var(--fs-stage-w, 94dvw) - 20px),
-    calc((var(--fs-stage-h, 88dvh) - 82px) * 0.568)
+    calc(var(--fs-stage-w, 96dvw) - 18px),
+    calc((var(--fs-stage-h, 90dvh) - 82px) * 0.568)
   );
 }
 
 body.is-game-fullscreen .jq-board.is-horizontal {
   width: min(
-    calc(var(--fs-stage-w, 94dvw) - 20px),
-    calc((var(--fs-stage-h, 88dvh) - 82px) * 2.4)
+    calc(var(--fs-stage-w, 96dvw) - 16px),
+    calc((var(--fs-stage-h, 90dvh) - 72px) * 2.4)
   );
 }
 
 body.is-game-fullscreen .bs-grid {
   width: min(
-    calc(var(--fs-stage-w, 94dvw) - 24px),
-    calc(var(--fs-stage-h, 88dvh) - 140px)
+    calc(var(--fs-stage-w, 96dvw) - 20px),
+    calc(var(--fs-stage-h, 90dvh) - 134px)
   );
 }
 
-/* ---- Category A: Pure Board Games in Landscape Fullscreen -> Board Center/Left + Controls Right ---- */
+/* ---- Category A: Landscape Fullscreen -> Square/Tall Boards Left + Controls Right ---- */
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="chess"] .board-mount,
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="go"] .board-mount,
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="gomoku"] .board-mount,
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="reversi"] .board-mount,
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="chinese-checkers"] .board-mount,
-body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="banqi"] .board-mount,
-body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="junqi"] .board-mount {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"][data-fs-game="banqi"] .board-mount,
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"][data-fs-game="junqi"] .board-mount,
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="banqi"] .board-mount:has(.bq-board.is-vertical),
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="junqi"] .board-mount:has(.jq-board:not(.is-horizontal)) {
   display: grid;
   grid-template-columns: auto minmax(150px, 210px);
   grid-auto-rows: max-content;
@@ -5952,25 +5968,33 @@ body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="junqi"] .board
   max-width: 100%;
 }
 
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="chess"] .board-mount > svg[aria-hidden="true"] {
+  display: none;
+}
+
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="chess"] .board-mount > .board-frame,
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="go"] .board-mount > .board-frame,
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="gomoku"] .board-mount > .board-frame,
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="reversi"] .board-mount > .board-frame,
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="chinese-checkers"] .board-mount > .board-frame,
-body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="banqi"] .board-mount > .board-frame,
-body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="junqi"] .board-mount > .board-frame {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"][data-fs-game="banqi"] .board-mount > .board-frame,
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"][data-fs-game="junqi"] .board-mount > .board-frame,
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="banqi"] .board-mount:has(.bq-board.is-vertical) > .board-frame,
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="junqi"] .board-mount:has(.jq-board:not(.is-horizontal)) > .board-frame {
   grid-column: 1;
   grid-row: 1 / span 4;
   justify-self: center;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="chess"] .board-mount > :not(.board-frame),
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="chess"] .board-mount > :not(.board-frame):not(svg),
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="go"] .board-mount > :not(.board-frame),
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="gomoku"] .board-mount > :not(.board-frame),
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="reversi"] .board-mount > :not(.board-frame),
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="chinese-checkers"] .board-mount > :not(.board-frame),
-body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="banqi"] .board-mount > :not(.board-frame),
-body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="junqi"] .board-mount > :not(.board-frame) {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"][data-fs-game="banqi"] .board-mount > :not(.board-frame),
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"][data-fs-game="junqi"] .board-mount > :not(.board-frame),
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="banqi"] .board-mount:has(.bq-board.is-vertical) > :not(.board-frame),
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="junqi"] .board-mount:has(.jq-board:not(.is-horizontal)) > :not(.board-frame) {
   grid-column: 2;
   margin: 0;
   justify-content: flex-start;
@@ -5979,8 +6003,8 @@ body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="junqi"] .board
 
 body.is-game-fullscreen[data-fs-orient="landscape"] .xq-board {
   width: min(
-    calc(var(--fs-stage-w, 94dvw) - 20px),
-    calc((var(--fs-stage-h, 88dvh) - 16px) * 0.9)
+    calc(var(--fs-stage-w, 96dvw) - 20px),
+    calc((var(--fs-stage-h, 90dvh) - 16px) * 0.9)
   );
 }
 
@@ -5989,71 +6013,90 @@ body.is-game-fullscreen[data-fs-orient="landscape"] .go-board,
 body.is-game-fullscreen[data-fs-orient="landscape"] .rv-board,
 body.is-game-fullscreen[data-fs-orient="landscape"] .cc-board {
   width: min(
-    calc(var(--fs-stage-w, 94dvw) - 210px),
-    calc(var(--fs-stage-h, 88dvh) - 18px)
+    calc(var(--fs-stage-w, 96dvw) - 210px),
+    calc(var(--fs-stage-h, 90dvh) - 16px)
   );
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .bq-frame:not(.is-vertical) {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .bq-frame:not(.is-vertical) {
   width: min(
-    calc(var(--fs-stage-w, 94dvw) - 200px),
-    calc((var(--fs-stage-h, 88dvh) - 18px) * 2)
+    calc(var(--fs-stage-w, 94dvw) - 190px),
+    calc((var(--fs-stage-h, 88dvh) - 16px) * 2)
   );
 }
 
 body.is-game-fullscreen[data-fs-orient="landscape"] .bq-board.is-vertical {
   width: min(
-    calc(var(--fs-stage-w, 94dvw) - 200px),
-    calc((var(--fs-stage-h, 88dvh) - 18px) * 0.5)
+    calc(var(--fs-stage-w, 96dvw) - 200px),
+    calc((var(--fs-stage-h, 90dvh) - 16px) * 0.5)
   );
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .jq-board.is-horizontal {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .jq-board.is-horizontal {
   width: min(
-    calc(var(--fs-stage-w, 94dvw) - 200px),
-    calc((var(--fs-stage-h, 88dvh) - 18px) * 2.4)
+    calc(var(--fs-stage-w, 94dvw) - 190px),
+    calc((var(--fs-stage-h, 88dvh) - 16px) * 2.4)
   );
 }
 
 body.is-game-fullscreen[data-fs-orient="landscape"] .jq-board:not(.is-horizontal) {
   width: min(
-    calc(var(--fs-stage-w, 94dvw) - 200px),
-    calc((var(--fs-stage-h, 88dvh) - 18px) * 0.568)
+    calc(var(--fs-stage-w, 96dvw) - 200px),
+    calc((var(--fs-stage-h, 90dvh) - 16px) * 0.568)
   );
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .jq-rule-hint {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .jq-rule-hint {
   display: none;
 }
 
-/* Battleship Landscape: dual boards side-by-side filling stage */
+/* Battleship Landscape: dual boards side-by-side filling stage; setup board maximized */
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="battleship"] .bs-wrap {
-  gap: 4px;
+  gap: 6px;
 }
 
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="battleship"] .bs-dual-boards {
   flex-wrap: nowrap;
-  gap: 10px;
+  gap: 14px;
 }
 
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="battleship"] .bs-setup-stage {
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 16px;
 }
 
 body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="battleship"] .bs-grid {
   width: min(
-    calc((var(--fs-stage-w, 94dvw) - 56px) / 2),
-    calc(var(--fs-stage-h, 88dvh) - 118px)
+    calc((var(--fs-stage-w, 96dvw) - 52px) / 2),
+    calc(var(--fs-stage-h, 90dvh) - 110px)
   );
 }
 
-/* ---- Shared Compact Player HUD & Docks in Fullscreen ---- */
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-game="battleship"] .bs-setup-stage .bs-grid {
+  width: min(
+    calc(var(--fs-stage-w, 96dvw) - 340px),
+    calc(var(--fs-stage-h, 90dvh) - 118px)
+  );
+}
+
+/* ---- Shared Table Width Expansion & Tiered Player HUD ---- */
+body.is-game-fullscreen .pc-table,
+body.is-game-fullscreen .lc-table,
+body.is-game-fullscreen .hf-table,
+body.is-game-fullscreen .pr-table,
+body.is-game-fullscreen .yd-table,
+body.is-game-fullscreen .ld-table,
+body.is-game-fullscreen .rl-table {
+  max-width: none;
+  width: min(1560px, 100%);
+  gap: 10px;
+}
+
 body.is-game-fullscreen .player-hud-strip {
   padding-top: 2px;
-  gap: 5px;
+  gap: 8px;
   flex-wrap: nowrap;
   justify-content: center;
   width: 100%;
@@ -6063,90 +6106,209 @@ body.is-game-fullscreen .player-hud-strip {
 body.is-game-fullscreen .player-hud-card {
   min-width: 0;
   flex: 1 1 0;
-  max-width: 190px;
-  padding: 4px 7px;
-  border-radius: var(--radius-sm);
-}
-
-body.is-game-fullscreen .hud-avatar {
-  font-size: 0.95rem;
-}
-
-body.is-game-fullscreen .hud-name {
-  font-size: 0.74rem;
+  max-width: 280px;
+  padding: 7px 11px;
+  border-radius: var(--radius-md);
 }
 
 body.is-game-fullscreen .hud-status-line {
-  font-size: 0.65rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-body.is-game-fullscreen .hud-score-corner {
+body.is-game-fullscreen .fixed-action-dock {
+  min-height: 38px;
+  padding: 6px 12px;
+  gap: 8px;
+  font-size: 0.84rem;
+}
+
+body.is-game-fullscreen .fixed-hand-dock {
+  min-height: 0;
+  padding: 10px 14px;
+}
+
+body.is-game-fullscreen .hf-zone-label {
+  font-size: 0.82rem;
+  margin-bottom: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Compact phone-only HUD & table compaction */
+body.is-game-fullscreen[data-fs-tier="compact"] .pc-table,
+body.is-game-fullscreen[data-fs-tier="compact"] .lc-table,
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-table,
+body.is-game-fullscreen[data-fs-tier="compact"] .pr-table,
+body.is-game-fullscreen[data-fs-tier="compact"] .yd-table,
+body.is-game-fullscreen[data-fs-tier="compact"] .ld-table,
+body.is-game-fullscreen[data-fs-tier="compact"] .rl-table {
+  gap: 6px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .player-hud-strip {
+  gap: 5px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .player-hud-card {
+  max-width: 190px;
+  padding: 4px 7px;
+  border-radius: var(--radius-sm);
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .hud-avatar {
+  font-size: 0.95rem;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .hud-name {
+  font-size: 0.74rem;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .hud-status-line {
+  font-size: 0.65rem;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .hud-score-corner {
   top: 2px;
   right: 4px;
   padding: 1px 6px;
   font-size: 0.66rem;
 }
 
-body.is-game-fullscreen .hud-hp-wrap {
+body.is-game-fullscreen[data-fs-tier="compact"] .hud-hp-wrap {
   margin-top: 3px;
   gap: 1px;
 }
 
-body.is-game-fullscreen .hud-hp-track {
+body.is-game-fullscreen[data-fs-tier="compact"] .hud-hp-track {
   height: 6px;
 }
 
-body.is-game-fullscreen .hud-hp-meta {
+body.is-game-fullscreen[data-fs-tier="compact"] .hud-hp-meta {
   font-size: 0.62rem;
 }
 
-body.is-game-fullscreen .pc-mini-fan {
+body.is-game-fullscreen[data-fs-tier="compact"] .pc-mini-fan {
   display: none;
 }
 
-body.is-game-fullscreen .fixed-action-dock {
+body.is-game-fullscreen[data-fs-tier="compact"] .fixed-action-dock {
   min-height: 34px;
   padding: 4px 8px;
   gap: 6px;
   font-size: 0.76rem;
 }
 
-body.is-game-fullscreen .fixed-hand-dock {
-  min-height: 0;
+body.is-game-fullscreen[data-fs-tier="compact"] .fixed-hand-dock {
   padding: 6px 8px;
 }
 
-body.is-game-fullscreen .hf-zone-label {
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-zone-label {
   font-size: 0.72rem;
   margin-bottom: 4px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-/* ---- Category B: Card & Poker Tables (Portrait Fullscreen) ---- */
-body.is-game-fullscreen .pc-table,
-body.is-game-fullscreen .lc-table,
-body.is-game-fullscreen .hf-table,
-body.is-game-fullscreen .pr-table {
-  width: min(860px, 100%);
+/* ---- Category B: Poker & Playing Card Tables (Big Two, Blackjack, Jian Hong Dian, Old Maid, Sevens) ---- */
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pc-felt-mat {
+  padding: 16px 18px;
+  gap: 12px;
+  min-height: clamp(210px, calc(var(--fs-stage-h, 760px) * 0.42), 460px);
+  justify-content: center;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pc-cards-row {
+  min-height: 106px;
+  gap: 8px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pc-hand-row {
+  flex-wrap: wrap;
+  min-height: 110px;
+  padding: 8px 4px 4px;
   gap: 6px;
 }
 
-body.is-game-fullscreen .pc-felt-mat {
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pc-card {
+  width: clamp(72px, calc(var(--fs-stage-w, 1200px) * 0.059), 94px);
+  height: clamp(104px, calc(var(--fs-stage-w, 1200px) * 0.085), 134px);
+  padding: 5px 6px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pc-felt-mat .pc-card:not(.compact):not(.mini) {
+  width: clamp(76px, calc(var(--fs-stage-w, 1200px) * 0.064), 100px);
+  height: clamp(110px, calc(var(--fs-stage-w, 1200px) * 0.092), 144px);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pc-card .pc-corner-rank {
+  font-size: clamp(0.84rem, 1.05vw, 1.08rem);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pc-card .pc-corner-suit {
+  font-size: clamp(0.72rem, 0.9vw, 0.92rem);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pc-card .pc-center-suit {
+  font-size: clamp(1.7rem, 2.2vw, 2.3rem);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pc-card .pc-court-rank {
+  font-size: clamp(1.38rem, 1.8vw, 1.85rem);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pc-card.compact {
+  width: clamp(58px, 4.6vw, 74px);
+  height: clamp(84px, 6.6vw, 106px);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pc-card.mini {
+  width: clamp(44px, 3.6vw, 56px);
+  height: clamp(62px, 5vw, 80px);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .sv-slot {
+  height: clamp(44px, calc((var(--fs-stage-h, 760px) - 310px) / 4.8), 70px);
+  font-size: clamp(0.84rem, 1.05vw, 1.06rem);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .sv-suit-badge {
+  width: 36px;
+  height: 36px;
+  font-size: 1.3rem;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .bj-seats-grid {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .bj-seat-box,
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .bj-dealer-zone {
+  padding: 12px 14px;
+  gap: 8px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .jhd-captures-grid {
+  gap: 8px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .jhd-capture-box {
+  padding: 6px 10px;
+}
+
+/* Compact phone Poker & Playing Cards */
+body.is-game-fullscreen[data-fs-tier="compact"] .pc-felt-mat {
   padding: 8px 10px;
   gap: 6px;
 }
 
-body.is-game-fullscreen .pc-cards-row {
+body.is-game-fullscreen[data-fs-tier="compact"] .pc-cards-row {
   min-height: 66px;
   gap: 4px;
 }
 
-body.is-game-fullscreen .pc-hand-row {
+body.is-game-fullscreen[data-fs-tier="compact"] .pc-hand-row {
   flex-wrap: nowrap;
   min-height: 76px;
   padding: 8px 4px 2px;
@@ -6154,243 +6316,419 @@ body.is-game-fullscreen .pc-hand-row {
   overflow: visible;
 }
 
-body.is-game-fullscreen .pc-hand-row .pc-card {
+body.is-game-fullscreen[data-fs-tier="compact"] .pc-hand-row .pc-card {
   width: 52px;
   height: 74px;
   margin-left: -14px;
 }
 
-body.is-game-fullscreen .pc-hand-row .pc-card:first-child {
+body.is-game-fullscreen[data-fs-tier="compact"] .pc-hand-row .pc-card:first-child {
   margin-left: 0;
 }
 
-body.is-game-fullscreen .pc-card {
+body.is-game-fullscreen[data-fs-tier="compact"] .pc-card {
   width: 50px;
   height: 72px;
 }
 
-body.is-game-fullscreen .pc-card.compact {
+body.is-game-fullscreen[data-fs-tier="compact"] .pc-card.compact {
   width: 44px;
   height: 62px;
 }
 
-body.is-game-fullscreen .pc-card.mini {
+body.is-game-fullscreen[data-fs-tier="compact"] .pc-card.mini {
   width: 34px;
   height: 48px;
 }
 
-/* Jian Hong Dian captures slimmed in fullscreen */
-body.is-game-fullscreen .jhd-captures-grid {
+body.is-game-fullscreen[data-fs-tier="compact"] .jhd-captures-grid {
   gap: 5px;
 }
 
-body.is-game-fullscreen .jhd-capture-box {
+body.is-game-fullscreen[data-fs-tier="compact"] .jhd-capture-box {
   padding: 4px 7px;
 }
 
-body.is-game-fullscreen .jhd-capture-cards {
+body.is-game-fullscreen[data-fs-tier="compact"] .jhd-capture-cards {
   max-height: 36px;
   overflow: hidden;
 }
 
-/* Blackjack compact seats in fullscreen */
-body.is-game-fullscreen .bj-seats-grid {
+body.is-game-fullscreen[data-fs-tier="compact"] .bj-seats-grid {
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 6px;
 }
 
-body.is-game-fullscreen .bj-seat-box,
-body.is-game-fullscreen .bj-dealer-box {
+body.is-game-fullscreen[data-fs-tier="compact"] .bj-seat-box,
+body.is-game-fullscreen[data-fs-tier="compact"] .bj-dealer-zone {
   padding: 6px 8px;
   gap: 4px;
 }
 
-body.is-game-fullscreen .bj-seat-box .pc-cards-row,
-body.is-game-fullscreen .bj-dealer-box .pc-cards-row {
+body.is-game-fullscreen[data-fs-tier="compact"] .bj-seat-box .pc-cards-row,
+body.is-game-fullscreen[data-fs-tier="compact"] .bj-dealer-zone .pc-cards-row {
   min-height: 54px;
 }
 
-/* Last Card compact in fullscreen */
-body.is-game-fullscreen .lc-order-section {
+/* ---- Last Card (Spacious & Compact) ---- */
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .lc-center-mat {
+  min-height: clamp(220px, calc(var(--fs-stage-h, 760px) * 0.44), 460px);
+  padding: 24px 18px;
+  gap: 16px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .lc-card {
+  width: clamp(74px, calc(var(--fs-stage-w, 1200px) * 0.06), 96px);
+  height: clamp(108px, calc(var(--fs-stage-w, 1200px) * 0.088), 140px);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .lc-hand-row {
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 10px 6px 4px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .lc-order-section {
   gap: 4px;
 }
 
-body.is-game-fullscreen .lc-center-mat {
+body.is-game-fullscreen[data-fs-tier="compact"] .lc-center-mat {
   padding: 8px;
   gap: 6px;
 }
 
-body.is-game-fullscreen .lc-hand-row {
+body.is-game-fullscreen[data-fs-tier="compact"] .lc-hand-row {
   flex-wrap: nowrap;
   gap: 0;
   padding: 8px 4px 2px;
 }
 
-body.is-game-fullscreen .lc-hand-row .lc-card {
+body.is-game-fullscreen[data-fs-tier="compact"] .lc-hand-row .lc-card {
   margin-left: -12px;
 }
 
-body.is-game-fullscreen .lc-hand-row .lc-card:first-child {
+body.is-game-fullscreen[data-fs-tier="compact"] .lc-hand-row .lc-card:first-child {
   margin-left: 0;
 }
 
-/* ---- Category C: Hanafuda & Pepper Row (Portrait Fullscreen) ---- */
+/* ---- Category C1: Hanafuda 花牌 (Spacious Fullscreen Bigger Than Normal + Compact Mobile) ---- */
 body.is-game-fullscreen .hf-opp-zone {
   display: none;
 }
 
-body.is-game-fullscreen .hf-field-mat {
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .hf-field-mat {
+  min-height: clamp(240px, calc(var(--fs-stage-h, 760px) * 0.44), 480px);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .hf-row {
+  gap: 8px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .hf-card {
+  width: clamp(78px, calc(var(--fs-stage-w, 1200px) * 0.068), 106px);
+  height: auto;
+  padding: 4px;
+  gap: 2px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .hf-card .hf-art {
+  height: clamp(80px, calc(var(--fs-stage-h, 760px) * 0.135), 116px);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .hf-card .hf-card-top {
+  font-size: clamp(0.68rem, 0.9vw, 0.8rem);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .hf-card .hf-card-name {
+  font-size: clamp(0.68rem, 0.9vw, 0.8rem);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .hf-card.hf-cap-card {
+  width: 48px;
+  height: auto;
+  padding: 2px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .hf-card.hf-cap-card .hf-art {
+  height: 50px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .hf-card.hf-cap-card .hf-card-top {
+  font-size: 0.56rem;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .hf-card.hf-cap-card .hf-card-name {
+  font-size: 0.52rem;
+}
+
+/* Spacious Landscape Hanafuda: Huge Main Table Left + HUD & Always-Visible Captures Right */
+body.is-game-fullscreen[data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .hf-table {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(270px, 350px);
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  gap: 10px 14px;
+  min-height: min(860px, calc(var(--fs-stage-h, 88dvh) - 6px));
+  max-height: calc(var(--fs-stage-h, 90dvh) - 2px);
+  align-items: stretch;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .hf-table > .hf-field-mat {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  min-height: 0;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .hf-table > .fixed-action-dock {
+  grid-column: 1;
+  grid-row: 3;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .hf-table > .fixed-hand-dock {
+  grid-column: 1;
+  grid-row: 4;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .hf-table > .player-hud-strip {
+  grid-column: 2;
+  grid-row: 1;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  align-self: start;
+  gap: 6px;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .hf-table > .player-hud-strip .player-hud-card {
+  flex: 0 0 auto;
+  max-width: none;
+  width: 100%;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .hf-table > .hf-captures-grid {
+  grid-column: 2;
+  grid-row: 2 / span 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .hf-capture-box {
+  padding: 8px 10px;
+}
+
+/* Compact phone Hanafuda */
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-field-mat {
   min-height: 150px;
   padding: 7px 8px;
 }
 
-body.is-game-fullscreen .hf-row {
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-row {
   gap: 4px;
 }
 
-body.is-game-fullscreen .fixed-hand-dock .hf-row {
+body.is-game-fullscreen[data-fs-tier="compact"] .fixed-hand-dock .hf-row {
   flex-wrap: nowrap;
   gap: 0;
   padding-top: 6px;
 }
 
-body.is-game-fullscreen .fixed-hand-dock .hf-row .hf-card {
+body.is-game-fullscreen[data-fs-tier="compact"] .fixed-hand-dock .hf-row .hf-card {
   margin-left: -8px;
 }
 
-body.is-game-fullscreen .fixed-hand-dock .hf-row .hf-card:first-child {
+body.is-game-fullscreen[data-fs-tier="compact"] .fixed-hand-dock .hf-row .hf-card:first-child {
   margin-left: 0;
 }
 
-body.is-game-fullscreen .hf-card {
-  width: 46px;
-  height: 70px;
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-card {
+  width: 48px;
+  height: 72px;
   padding: 2px;
   gap: 1px;
 }
 
-body.is-game-fullscreen .hf-card .hf-art {
-  height: 42px;
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-card .hf-art {
+  height: 44px;
 }
 
-body.is-game-fullscreen .hf-card .hf-card-top {
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-card .hf-card-top {
   font-size: 0.54rem;
 }
 
-body.is-game-fullscreen .hf-card .hf-month::before {
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-card .hf-month::before {
   display: none;
 }
 
-body.is-game-fullscreen .hf-card .hf-card-name {
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-card .hf-card-name {
   font-size: 0.52rem;
 }
 
-body.is-game-fullscreen .hf-captures-grid {
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-captures-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 
-body.is-game-fullscreen .hf-capture-box {
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-capture-box {
   padding: 5px 7px;
 }
 
-body.is-game-fullscreen .hf-capture-cards {
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-capture-cards {
   max-height: 62px;
   overflow-y: auto;
 }
 
-body.is-game-fullscreen .hf-card.hf-cap-card {
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-card.hf-cap-card {
   width: 34px;
   height: auto;
 }
 
-body.is-game-fullscreen .hf-card.hf-cap-card .hf-art {
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-card.hf-cap-card .hf-art {
   height: 34px;
 }
 
-body.is-game-fullscreen .hf-card.hf-cap-card .hf-card-name {
+body.is-game-fullscreen[data-fs-tier="compact"] .hf-card.hf-cap-card .hf-card-name {
   display: none;
 }
 
-/* Pepper Row: hide idle staging dock in fullscreen, shrink 4 rows to fit single screen */
+/* ---- Category C2: Pepper Row 辣椒警報 ---- */
 body.is-game-fullscreen .pr-staging-dock:not(.is-active) {
   display: none;
 }
 
 body.is-game-fullscreen .pr-staging-dock.is-active {
-  padding: 5px 8px;
+  padding: 6px 10px;
   min-height: 0;
 }
 
-body.is-game-fullscreen .pr-board-mat {
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pr-board-mat {
+  padding: 12px 16px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pr-rows-grid {
+  gap: 8px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pr-row-track {
+  padding: 7px 12px;
+  gap: 8px;
+  min-height: 0;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pr-card.small,
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pr-slot-empty,
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pr-slot-danger {
+  width: clamp(58px, calc(var(--fs-stage-w, 1200px) * 0.052), 84px);
+  height: clamp(74px, calc((var(--fs-stage-h, 760px) - 260px) / 4.8), 110px);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pr-hand-row {
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 8px 4px 4px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pr-hand-row .pr-card {
+  width: clamp(64px, calc(var(--fs-stage-w, 1200px) * 0.054), 84px);
+  height: clamp(88px, calc(var(--fs-stage-w, 1200px) * 0.074), 116px);
+  margin-left: 0;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .pr-card-num {
+  font-size: clamp(1.25rem, 1.6vw, 1.65rem);
+}
+
+/* Compact phone Pepper Row */
+body.is-game-fullscreen[data-fs-tier="compact"] .pr-board-mat {
   padding: 6px 8px;
 }
 
-body.is-game-fullscreen .pr-rows-grid {
+body.is-game-fullscreen[data-fs-tier="compact"] .pr-rows-grid {
   gap: 4px;
 }
 
-body.is-game-fullscreen .pr-row-track {
+body.is-game-fullscreen[data-fs-tier="compact"] .pr-row-track {
   padding: 4px 6px;
   gap: 5px;
+  min-height: 0;
 }
 
-body.is-game-fullscreen .pr-card.small {
+body.is-game-fullscreen[data-fs-tier="compact"] .pr-card.small {
   width: 40px;
   height: 52px;
 }
 
-body.is-game-fullscreen .pr-slot-empty,
-body.is-game-fullscreen .pr-slot-danger {
+body.is-game-fullscreen[data-fs-tier="compact"] .pr-slot-empty,
+body.is-game-fullscreen[data-fs-tier="compact"] .pr-slot-danger {
   width: 40px;
   height: 52px;
   font-size: 0.7rem;
 }
 
-body.is-game-fullscreen .pr-hand-row {
+body.is-game-fullscreen[data-fs-tier="compact"] .pr-hand-row {
   flex-wrap: nowrap;
   gap: 0;
   padding: 6px 2px 2px;
 }
 
-body.is-game-fullscreen .pr-hand-row .pr-card {
+body.is-game-fullscreen[data-fs-tier="compact"] .pr-hand-row .pr-card {
   width: 44px;
   height: 60px;
   margin-left: -10px;
 }
 
-body.is-game-fullscreen .pr-hand-row .pr-card:first-child {
+body.is-game-fullscreen[data-fs-tier="compact"] .pr-hand-row .pr-card:first-child {
   margin-left: 0;
 }
 
-/* ---- Category B & C in Landscape Fullscreen -> Rankings/HUD Docked on Left Rail ---- */
+/* ---- Category B & C2 in Landscape Fullscreen -> HUD Rail Left + Spacious Table Right ---- */
 body.is-game-fullscreen[data-fs-orient="landscape"] .pc-table,
 body.is-game-fullscreen[data-fs-orient="landscape"] .lc-table,
-body.is-game-fullscreen[data-fs-orient="landscape"] .hf-table,
 body.is-game-fullscreen[data-fs-orient="landscape"] .pr-table {
   display: grid;
-  grid-template-columns: minmax(145px, 180px) minmax(0, 1fr);
+  grid-template-columns: minmax(185px, 235px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto auto;
+  gap: 10px 14px;
+  min-height: min(860px, calc(var(--fs-stage-h, 88dvh) - 6px));
+  max-height: calc(var(--fs-stage-h, 90dvh) - 2px);
+  align-items: stretch;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .pc-table,
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .lc-table,
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .hf-table,
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .pr-table {
+  display: grid;
+  grid-template-columns: minmax(145px, 178px) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 6px 10px;
-  width: min(980px, 100%);
+  min-height: 0;
   max-height: var(--fs-stage-h, 90dvh);
   align-items: stretch;
 }
 
 body.is-game-fullscreen[data-fs-orient="landscape"] .pc-table > .player-hud-strip,
 body.is-game-fullscreen[data-fs-orient="landscape"] .lc-table > .lc-order-section,
-body.is-game-fullscreen[data-fs-orient="landscape"] .hf-table > .player-hud-strip,
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .hf-table > .player-hud-strip,
 body.is-game-fullscreen[data-fs-orient="landscape"] .pr-table > .player-hud-strip {
   grid-column: 1;
-  grid-row: 1 / span 3;
+  grid-row: 1 / span 4;
   flex-direction: column;
   justify-content: center;
   align-items: stretch;
-  gap: 5px;
+  gap: 6px;
   overflow: hidden;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .player-hud-strip .player-hud-card {
+body.is-game-fullscreen[data-fs-orient="landscape"] .pc-table > .player-hud-strip .player-hud-card,
+body.is-game-fullscreen[data-fs-orient="landscape"] .pr-table > .player-hud-strip .player-hud-card,
+body.is-game-fullscreen[data-fs-orient="landscape"] .yd-table > .player-hud-strip .player-hud-card,
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .hf-table > .player-hud-strip .player-hud-card {
   flex: 0 0 auto;
   max-width: none;
   width: 100%;
@@ -6398,83 +6736,74 @@ body.is-game-fullscreen[data-fs-orient="landscape"] .player-hud-strip .player-hu
 
 body.is-game-fullscreen[data-fs-orient="landscape"] .pc-table > :not(.player-hud-strip),
 body.is-game-fullscreen[data-fs-orient="landscape"] .lc-table > :not(.lc-order-section),
-body.is-game-fullscreen[data-fs-orient="landscape"] .hf-table > :not(.player-hud-strip):not(.hf-opp-zone),
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .hf-table > :not(.player-hud-strip):not(.hf-opp-zone):not(.hf-guide-backdrop),
 body.is-game-fullscreen[data-fs-orient="landscape"] .pr-table > :not(.player-hud-strip) {
   grid-column: 2;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .pc-felt-mat,
-body.is-game-fullscreen[data-fs-orient="landscape"] .lc-center-mat,
-body.is-game-fullscreen[data-fs-orient="landscape"] .hf-field-mat,
-body.is-game-fullscreen[data-fs-orient="landscape"] .pr-board-mat {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .pc-felt-mat,
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .lc-center-mat,
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .hf-field-mat,
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .pr-board-mat {
   min-height: 0;
   padding: 6px 8px;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .jhd-captures-grid,
-body.is-game-fullscreen[data-fs-orient="landscape"] .hf-captures-grid {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .jhd-captures-grid,
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .hf-captures-grid {
   display: none;
 }
 
-/* ---- Category D1: Yacht Dice (2-Column Compact Scorecard + Landscape Split) ---- */
-body.is-game-fullscreen .yd-table {
-  width: min(920px, 100%);
-  gap: 6px;
-}
-
-body.is-game-fullscreen .yd-tray-frame {
-  padding: 7px 10px;
-  gap: 6px;
-}
-
-body.is-game-fullscreen .yd-die {
-  width: 46px;
-  height: 46px;
-}
-
-body.is-game-fullscreen .yd-roll-bar {
-  gap: 6px;
-}
-
-body.is-game-fullscreen .yd-roll-bar .muted {
-  display: none;
-}
-
+/* ---- Category D1: Yacht Dice 快艇骰子 (Spacious 2-Column Scorecard + Compact Phone) ---- */
 body.is-game-fullscreen .yd-sheet-split {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  gap: 10px;
 }
 
 body.is-game-fullscreen .yd-sheet-lower {
   border-top: none;
 }
 
-body.is-game-fullscreen .yd-sheet {
-  font-size: 0.72rem;
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .yd-tray-frame {
+  padding: 20px 18px;
+  gap: 16px;
+  justify-content: center;
 }
 
-body.is-game-fullscreen .yd-sheet th,
-body.is-game-fullscreen .yd-sheet td {
-  padding: 3px 4px;
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .yd-die {
+  width: clamp(76px, calc(var(--fs-stage-w, 1200px) * 0.064), 96px);
+  height: clamp(76px, calc(var(--fs-stage-w, 1200px) * 0.064), 96px);
+  padding: 9px;
 }
 
-body.is-game-fullscreen .yd-cat-desc {
-  display: none;
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .yd-die-svg {
+  width: 72%;
+  height: 72%;
 }
 
-body.is-game-fullscreen .yd-score-btn {
-  padding: 2px 6px;
-  min-width: 34px;
-  min-height: 24px;
-  font-size: 0.72rem;
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .yd-sheet {
+  font-size: clamp(0.9rem, 1.05vw, 1.04rem);
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .yd-table {
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .yd-sheet th,
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .yd-sheet td {
+  padding: 10px 10px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .yd-score-btn {
+  padding: 5px 12px;
+  min-width: 48px;
+  min-height: 34px;
+  font-size: 0.9rem;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .yd-table {
   display: grid;
-  grid-template-columns: minmax(215px, 270px) minmax(0, 1fr);
+  grid-template-columns: minmax(360px, 460px) minmax(0, 1fr);
   grid-template-rows: auto auto 1fr;
-  gap: 6px 10px;
-  align-items: start;
+  gap: 12px 18px;
+  min-height: min(680px, calc(var(--fs-stage-h, 86dvh) - 24px));
+  align-items: stretch;
 }
 
 body.is-game-fullscreen[data-fs-orient="landscape"] .yd-table > .player-hud-strip {
@@ -6496,78 +6825,121 @@ body.is-game-fullscreen[data-fs-orient="landscape"] .yd-table > .yd-tray-frame {
 body.is-game-fullscreen[data-fs-orient="landscape"] .yd-table > .yd-sheet-wrap {
   grid-column: 2;
   grid-row: 1 / span 3;
+  align-self: center;
 }
 
-/* ---- Category D2: Liar's Dice (Compact Portrait + 2-Col Landscape) ---- */
-body.is-game-fullscreen .ld-table {
-  width: min(940px, 100%);
+/* Compact phone Yacht Dice */
+body.is-game-fullscreen[data-fs-tier="compact"] .yd-tray-frame {
+  padding: 7px 10px;
   gap: 6px;
 }
 
-body.is-game-fullscreen .ld-felt-stage {
-  padding: 6px 8px;
-  gap: 5px;
+body.is-game-fullscreen[data-fs-tier="compact"] .yd-die {
+  width: 46px;
+  height: 46px;
+  padding: 5px;
 }
 
-body.is-game-fullscreen .ld-center-spotlight {
-  padding: 6px 8px;
-  gap: 3px;
+body.is-game-fullscreen[data-fs-tier="compact"] .yd-die-svg {
+  width: 34px;
+  height: 34px;
 }
 
+body.is-game-fullscreen[data-fs-tier="compact"] .yd-roll-bar {
+  gap: 6px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .yd-roll-bar .muted {
+  display: none;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .yd-sheet-split {
+  gap: 6px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .yd-sheet {
+  font-size: 0.72rem;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .yd-sheet th,
+body.is-game-fullscreen[data-fs-tier="compact"] .yd-sheet td {
+  padding: 3px 4px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .yd-cat-desc {
+  display: none;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .yd-score-btn {
+  padding: 2px 6px;
+  min-width: 34px;
+  min-height: 24px;
+  font-size: 0.72rem;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .yd-table {
+  display: grid;
+  grid-template-columns: minmax(215px, 270px) minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr;
+  gap: 6px 10px;
+  align-items: start;
+}
+
+/* ---- Category D2: Liar's Dice 吹牛骰 (Spacious Fullscreen + Compact Phone) ---- */
 body.is-game-fullscreen .ld-cups-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
-}
-
-body.is-game-fullscreen .ld-cup-card {
-  padding: 5px 7px;
-  gap: 3px;
-}
-
-body.is-game-fullscreen .ld-cup-cover {
-  min-height: 44px;
-  padding: 4px 6px;
-}
-
-body.is-game-fullscreen .ld-die {
-  width: 28px;
-  height: 28px;
-}
-
-body.is-game-fullscreen .ld-controls-panel {
-  padding: 6px 8px;
-  gap: 5px;
-}
-
-body.is-game-fullscreen .ld-controls-top {
-  gap: 6px;
+  gap: 10px;
 }
 
 body.is-game-fullscreen .ld-face-grid {
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 4px;
+  gap: 6px;
 }
 
-body.is-game-fullscreen .ld-face-btn {
-  padding: 3px 2px;
-  min-height: 38px;
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .ld-felt-stage {
+  padding: 20px 22px;
+  gap: 16px;
+  justify-content: center;
 }
 
-body.is-game-fullscreen .ld-face-num {
-  font-size: 0.64rem;
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .ld-cup-cover {
+  min-height: 112px;
+  padding: 12px 14px;
 }
 
-body.is-game-fullscreen .ld-act-btn {
-  min-height: 36px;
-  padding: 5px 8px;
-  font-size: 0.78rem;
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .ld-die {
+  width: clamp(56px, calc(var(--fs-stage-w, 1200px) * 0.048), 72px);
+  height: clamp(56px, calc(var(--fs-stage-w, 1200px) * 0.048), 72px);
+  padding: 6px;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .ld-table {
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .ld-die-svg {
+  width: 74%;
+  height: 74%;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .ld-controls-panel {
+  padding: 18px 20px;
+  gap: 14px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .ld-face-btn {
+  min-height: 62px;
+  padding: 8px 4px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .ld-act-btn {
+  min-height: 48px;
+  padding: 10px 16px;
+  font-size: 0.96rem;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .ld-table {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(250px, 0.85fr);
+  grid-template-columns: minmax(0, 1.2fr) minmax(340px, 0.8fr);
   grid-template-rows: auto auto 1fr;
-  gap: 6px 10px;
+  gap: 12px 18px;
+  min-height: min(680px, calc(var(--fs-stage-h, 86dvh) - 24px));
   align-items: stretch;
 }
 
@@ -6576,132 +6948,308 @@ body.is-game-fullscreen[data-fs-orient="landscape"] .ld-table > .player-hud-stri
   grid-row: 1;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .ld-table > .fixed-action-dock {
+body.is-game-fullscreen[data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .ld-table > .fixed-action-dock {
+  grid-column: 1 / span 2;
+  grid-row: 2;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .ld-table > .ld-felt-stage {
+  grid-column: 1;
+  grid-row: 3;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .ld-table > .ld-controls-panel {
+  grid-column: 2;
+  grid-row: 3;
+  justify-content: center;
+}
+
+/* Compact phone Liar's Dice */
+body.is-game-fullscreen[data-fs-tier="compact"] .ld-felt-stage {
+  padding: 6px 8px;
+  gap: 5px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ld-center-spotlight {
+  padding: 6px 8px;
+  gap: 3px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ld-cups-grid {
+  gap: 5px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ld-cup-card {
+  padding: 5px 7px;
+  gap: 3px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ld-cup-cover {
+  min-height: 44px;
+  padding: 4px 6px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ld-die {
+  width: 30px;
+  height: 30px;
+  padding: 3px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ld-die-svg {
+  width: 22px;
+  height: 22px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ld-controls-panel {
+  padding: 6px 8px;
+  gap: 5px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ld-controls-top {
+  gap: 6px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ld-face-grid {
+  gap: 4px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ld-face-btn {
+  padding: 3px 2px;
+  min-height: 38px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ld-face-num {
+  font-size: 0.64rem;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ld-act-btn {
+  min-height: 36px;
+  padding: 5px 8px;
+  font-size: 0.78rem;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .ld-table {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(250px, 0.85fr);
+  grid-template-rows: auto auto 1fr;
+  gap: 6px 10px;
+  align-items: stretch;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .ld-table > .fixed-action-dock {
   display: none;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .ld-table > .ld-felt-stage {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .ld-table > .ld-felt-stage {
   grid-column: 1;
   grid-row: 2 / span 2;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .ld-table > .ld-controls-panel {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .ld-table > .ld-controls-panel {
   grid-column: 2;
   grid-row: 2 / span 2;
   justify-content: center;
 }
 
-/* ---- Category D3: Roulette (Portrait Bet Table + Landscape 2-Column) ---- */
-body.is-game-fullscreen .rl-table {
-  width: min(980px, 100%);
-  gap: 6px;
+/* ---- Category D3: Roulette 幸運輪盤 (Grand Wheel on Desktop/Tablet + Compact Mobile) ---- */
+body.is-game-fullscreen .rl-rbg-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-body.is-game-fullscreen .rl-bet-panel {
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .rl-stage-grid {
+  grid-template-columns: minmax(320px, min(44%, 560px)) minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .rl-wheel-column {
+  padding: 16px;
+  gap: 12px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .rl-wheel-wrap {
+  width: min(560px, calc(var(--fs-stage-w, 1200px) * 0.37), calc(var(--fs-stage-h, 760px) - 200px));
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .rl-bet-panel {
+  padding: 16px 18px;
+  gap: 12px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .rl-rbg-grid {
+  gap: 10px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .rl-bet-card {
+  padding: 14px 10px;
+  min-height: 76px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .rl-bet-name {
+  font-size: clamp(0.92rem, 1.25vw, 1.12rem);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .rl-bet-odds {
+  font-size: 0.78rem;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .rl-outside-grid {
+  gap: 8px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .rl-out-btn {
+  padding: 10px 6px;
+  min-height: 50px;
+  font-size: clamp(0.8rem, 1vw, 0.94rem);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .rl-chip-btn {
+  min-height: 38px;
+  padding: 5px 14px;
+  font-size: 0.86rem;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .rl-bet-actions .btn {
+  min-height: 44px;
+  padding: 8px 16px;
+  font-size: 0.92rem;
+}
+
+/* Medium tablet Roulette tuning so 1024x640 fits without scale-down */
+body.is-game-fullscreen[data-fs-tier="medium"] .rl-bet-panel {
+  padding: 11px 13px;
+  gap: 8px;
+}
+
+body.is-game-fullscreen[data-fs-tier="medium"] .rl-bet-card {
+  min-height: 60px;
+  padding: 9px 7px;
+}
+
+body.is-game-fullscreen[data-fs-tier="medium"] .rl-out-btn {
+  min-height: 40px;
+  padding: 6px 5px;
+}
+
+body.is-game-fullscreen[data-fs-tier="medium"] .rl-wheel-column {
+  padding: 10px;
+  gap: 8px;
+}
+
+body.is-game-fullscreen[data-fs-tier="medium"] .rl-wheel-wrap {
+  width: min(380px, calc(var(--fs-stage-w, 1000px) * 0.36), calc(var(--fs-stage-h, 640px) - 185px));
+}
+
+/* Compact phone Roulette (Portrait Bet Table & Mobile Landscape 2-Column) */
+body.is-game-fullscreen[data-fs-tier="compact"] .rl-bet-panel {
   padding: 8px 10px;
   gap: 7px;
 }
 
-body.is-game-fullscreen .rl-rbg-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+body.is-game-fullscreen[data-fs-tier="compact"] .rl-rbg-grid {
   gap: 6px;
 }
 
-body.is-game-fullscreen .rl-bet-card {
+body.is-game-fullscreen[data-fs-tier="compact"] .rl-bet-card {
   padding: 8px 6px;
   min-height: 54px;
 }
 
-body.is-game-fullscreen .rl-bet-name {
+body.is-game-fullscreen[data-fs-tier="compact"] .rl-bet-name {
   font-size: 0.82rem;
 }
 
-body.is-game-fullscreen .rl-bet-odds {
+body.is-game-fullscreen[data-fs-tier="compact"] .rl-bet-odds {
   font-size: 0.66rem;
 }
 
-body.is-game-fullscreen .rl-outside-grid {
+body.is-game-fullscreen[data-fs-tier="compact"] .rl-outside-grid {
   gap: 5px;
 }
 
-body.is-game-fullscreen .rl-out-btn {
+body.is-game-fullscreen[data-fs-tier="compact"] .rl-out-btn {
   padding: 6px 4px;
   min-height: 40px;
   font-size: 0.74rem;
 }
 
-body.is-game-fullscreen .rl-chip-btn {
+body.is-game-fullscreen[data-fs-tier="compact"] .rl-chip-btn {
   min-height: 36px;
   padding: 4px 10px;
   font-size: 0.78rem;
 }
 
-body.is-game-fullscreen .rl-bet-actions .btn {
+body.is-game-fullscreen[data-fs-tier="compact"] .rl-bet-actions .btn {
   min-height: 40px;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .rl-table > .fixed-action-dock {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-table > .fixed-action-dock {
   display: none;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .rl-stage-grid {
-  grid-template-columns: minmax(175px, 220px) minmax(0, 1fr);
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-stage-grid {
+  grid-template-columns: minmax(175px, 225px) minmax(0, 1fr);
   gap: 8px;
   align-items: center;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .rl-wheel-wrap {
-  width: min(195px, calc(var(--fs-stage-h, 86dvh) - 108px));
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-wheel-column {
+  padding: 6px;
+  gap: 5px;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .rl-history-bar {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-wheel-wrap {
+  width: min(210px, calc(var(--fs-stage-h, 86dvh) - 102px));
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-history-bar {
   padding: 3px 6px;
   gap: 3px;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .rl-bet-panel {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-bet-panel {
   padding: 5px 8px;
   gap: 4px;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .rl-bet-header {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-bet-header {
   gap: 4px;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .rl-bet-actor {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-bet-actor {
   font-size: 0.72rem;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .rl-chip-btn {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-chip-btn {
   min-height: 28px;
   padding: 2px 7px;
   font-size: 0.72rem;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .rl-bet-card {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-bet-card {
   padding: 5px 4px;
   min-height: 38px;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .rl-bet-name {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-bet-name {
   font-size: 0.74rem;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .rl-bet-odds {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-bet-odds {
   display: none;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .rl-out-btn {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-out-btn {
   min-height: 28px;
   padding: 3px 4px;
   font-size: 0.7rem;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .rl-bet-basket {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-bet-basket {
   display: none;
 }
 
-body.is-game-fullscreen[data-fs-orient="landscape"] .rl-bet-actions .btn {
+body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-bet-actions .btn {
   min-height: 32px;
   padding: 4px 10px;
   font-size: 0.76rem;

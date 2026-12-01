@@ -4,6 +4,7 @@ import {
   isStandaloneAppMode,
   getViewportMetrics,
   computeFitScale,
+  resolveFullscreenTier,
 } from '../core/DisplayMode.js';
 
 export function buildRoomInviteUrl({
@@ -914,6 +915,8 @@ export class RoomView {
 
     const availW = Math.max(0, this.stageViewportEl.clientWidth);
     const availH = Math.max(0, this.stageViewportEl.clientHeight);
+    const fsTier = resolveFullscreenTier(availW || metrics.width, availH || metrics.height);
+    document.body.dataset.fsTier = fsTier;
     if (availW > 0 && availH > 0) {
       this.stageEl.style.setProperty('--fs-stage-w', `${availW}px`);
       this.stageEl.style.setProperty('--fs-stage-h', `${availH}px`);
@@ -970,6 +973,7 @@ export class RoomView {
       delete document.body.dataset.fsOrient;
       delete document.body.dataset.fsHandheld;
       delete document.body.dataset.fsGame;
+      delete document.body.dataset.fsTier;
       this.stageEl?.style.removeProperty('--fs-stage-w');
       this.stageEl?.style.removeProperty('--fs-stage-h');
       this._clearBoardFitTransform();

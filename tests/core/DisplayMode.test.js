@@ -5,6 +5,7 @@ import {
   getViewportMetrics,
   computeFitScale,
   resolveBoardRotation,
+  resolveFullscreenTier,
   isPortraitHandheldRouletteSpotlight,
 } from '../../src/core/DisplayMode.js';
 
@@ -113,4 +114,21 @@ test('isPortraitHandheldRouletteSpotlight enables gacha wheel overlay on portrai
     isPortraitHandheldRouletteSpotlight({ isFullscreen: false, orientation: 'portrait', isTallHandheldPortrait: true }),
     false
   );
+});
+
+test('resolveFullscreenTier distinguishes compact mobile, medium tablet, and large desktop stages', () => {
+  // Phones (portrait & landscape) -> compact
+  assert.equal(resolveFullscreenTier(374, 790), 'compact');
+  assert.equal(resolveFullscreenTier(824, 348), 'compact');
+  assert.equal(resolveFullscreenTier(540, 900), 'compact');
+  // Tablets & compact windows -> medium
+  assert.equal(resolveFullscreenTier(750, 970), 'medium');
+  assert.equal(resolveFullscreenTier(980, 620), 'medium');
+  assert.equal(resolveFullscreenTier(1180, 600), 'medium');
+  // Desktop & large landscape tablets -> large
+  assert.equal(resolveFullscreenTier(1260, 758), 'large');
+  assert.equal(resolveFullscreenTier(1420, 858), 'large');
+  assert.equal(resolveFullscreenTier(1900, 1038), 'large');
+  // Invalid/zero dimensions fall back safely
+  assert.equal(resolveFullscreenTier(0, 0), 'medium');
 });

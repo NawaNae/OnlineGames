@@ -91,3 +91,18 @@ export function isPortraitHandheldRouletteSpotlight({
 } = {}) {
   return Boolean(isFullscreen && orientation === 'portrait' && isTallHandheldPortrait);
 }
+
+/**
+ * Classifies the available fullscreen stage viewport into a responsive density tier
+ * so desktop & large tablets expand game tables/cards/wheels generously instead of
+ * inheriting compact phone-sized overrides.
+ */
+export function resolveFullscreenTier(availW, availH) {
+  if (!Number.isFinite(availW) || !Number.isFinite(availH) || availW <= 0 || availH <= 0) {
+    return 'medium';
+  }
+  const shortSide = Math.min(availW, availH);
+  if (shortSide <= 540 || availW < 640) return 'compact';
+  if (availW >= 1040 && availH >= 640) return 'large';
+  return 'medium';
+}
