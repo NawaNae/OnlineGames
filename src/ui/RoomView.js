@@ -25,6 +25,14 @@ function extractPlayerScoreBadge(gameId, state, side) {
   if (gameId === 'yacht-dice' && Array.isArray(state.totals) && state.totals[side]) {
     return { text: `${state.totals[side].total} 分`, tone: 'accent' };
   }
+  if (gameId === 'liars-dice' && Array.isArray(state.diceCounts)) {
+    const cnt = state.diceCounts[side] ?? 0;
+    return { text: cnt > 0 ? `🎲 ×${cnt}` : '已淘汰', tone: cnt <= 1 ? 'danger' : 'accent' };
+  }
+  if (gameId === 'roulette' && Array.isArray(state.chips)) {
+    const ch = state.chips[side] ?? 0;
+    return { text: `$${ch}`, tone: ch >= 1000 ? 'ok' : (ch <= 200 ? 'danger' : 'accent') };
+  }
   if (gameId === 'hanafuda' && Array.isArray(state.yaku) && state.yaku[side]) {
     const pts = state.finalScore && state.winner === side
       ? state.finalScore.points
@@ -152,6 +160,53 @@ function buildSettlementData(gameId, state, players, sideLabels) {
         name: nameOf(item.side),
         avatar: avatarOf(item.side),
         metric: item.resigned ? '已認輸' : `${item.total} 分${item.bonus ? ' (+35獎)' : ''}`,
+        highlight: item.side === winnerSide,
+      });
+    });
+  } else if (gameId === 'liars-dice' && Array.isArray(state.diceCounts)) {
+    const winDice = winnerSide !== null ? (state.diceCounts[winnerSide] ?? 0) : 0;
+    subtitle = isDraw
+      ? '吹牛骰對局平手！'
+      : `留存 ${winDice} 顆骰子，成為最後的吹牛之王！`;
+    const order = players.map((p) => ({
+      side: p.side,
+      dice: state.diceCounts[p.side] ?? 0,
+      resigned: Boolean(state.resignedSides?.includes(p.side)),
+    })).sort((a, b) => {
+      if (a.side === winnerSide) return -1;
+      if (b.side === winnerSide) return 1;
+      if (a.resigned !== b.resigned) return a.resigned ? 1 : -1;
+      return b.dice - a.dice;
+    });
+    order.forEach((item, idx) => {
+      rows.push({
+        rank: idx + 1,
+        side: item.side,
+        name: nameOf(item.side),
+        avatar: avatarOf(item.side),
+        metric: item.resigned ? '已認輸' : (item.dice > 0 ? `剩餘 ${item.dice} 顆骰子` : '💀 淘汰出局'),
+        highlight: item.side === winnerSide,
+      });
+    });
+  } else if (gameId === 'roulette' && Array.isArray(state.chips)) {
+    subtitle = isDraw
+      ? '輪盤籌碼戰平局結束！'
+      : `以 $${state.chips[winnerSide] ?? 0} 籌碼稱霸幸運輪盤！`;
+    const order = players.map((p) => ({
+      side: p.side,
+      chips: state.chips[p.side] ?? 0,
+      resigned: Boolean(state.resignedSides?.includes(p.side)),
+    })).sort((a, b) => {
+      if (a.resigned !== b.resigned) return a.resigned ? 1 : -1;
+      return b.chips - a.chips;
+    });
+    order.forEach((item, idx) => {
+      rows.push({
+        rank: idx + 1,
+        side: item.side,
+        name: nameOf(item.side),
+        avatar: avatarOf(item.side),
+        metric: item.resigned ? '已認輸' : `$${item.chips} 籌碼`,
         highlight: item.side === winnerSide,
       });
     });

@@ -392,6 +392,115 @@ export const GAME_REGISTRY = [
     load: () => import('./yacht-dice/index.js'),
   },
   {
+    id: 'liars-dice',
+    name: '吹牛骰',
+    enName: "Liar's Dice",
+    category: 'hidden',
+    players: '2–6 人',
+    maxPlayers: 6,
+    hasTableHud: true,
+    hiddenInfoLocalTest: true,
+    allowedPlayerCounts: [2, 3, 4, 5, 6],
+    sideLabels: ['1號位', '2號位', '3號位', '4號位', '5號位', '6號位'],
+    settingsSchema: [
+      {
+        key: 'playerCount',
+        label: '參賽人數',
+        type: 'segmented',
+        options: [2, 3, 4, 5, 6].map((n) => ({ value: n, label: `${n} 人` })),
+      },
+      {
+        key: 'startingDice',
+        label: '初始骰數',
+        type: 'segmented',
+        options: [
+          { value: 5, label: '5 顆標準' },
+          { value: 3, label: '3 顆快賽' },
+        ],
+        description: '每位玩家開局擁有的骰子數，每次抓錯或吹牛被抓會失去 1 顆骰子，留到最後者勝出。',
+      },
+      {
+        key: 'wildOnes',
+        label: '1 點百搭（喊 1 破齋）',
+        type: 'toggle',
+        description: '開啟後，1 點可當作任意點數計入開骰總數；若本回合有人直接喊「1 點」即破齋，該回合 1 點不再百搭。',
+      },
+      {
+        key: 'allowSpotOn',
+        label: '允許喊「剛好！」(Spot On)',
+        type: 'toggle',
+        description: '開啟後，除加注與抓吹牛外，還可猜「全場正好等於上家喊的數量」：命中則原叫價者扣 1 骰且你回 1 骰，猜錯則自己扣 1 骰。',
+      },
+    ],
+    tags: ['2-6人心機', '骰子吹牛', '1點百搭', '開盅抓包'],
+    summary: '經典酒館心機大話骰！搖盅蓋牌輪流加注喊點，隨時開盅抓吹牛或精準喊「剛好」，完整呈現百搭清點算式與搖盅開蓋動畫。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-felt-fill)" stroke="var(--border-strong)"/>
+      <path d="M22 24 L48 24 L53 56 L17 56 Z" fill="#7c2d12" stroke="#f59e0b" stroke-width="1.6"/>
+      <ellipse cx="35" cy="24" rx="13" ry="4" fill="#9a3412" stroke="#f59e0b" stroke-width="1.3"/>
+      <rect x="64" y="18" width="22" height="22" rx="4.5" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+      <circle cx="75" cy="29" r="3.4" fill="#dc2626"/>
+      <rect x="82" y="38" width="22" height="22" rx="4.5" fill="#ffffff" stroke="#f59e0b" stroke-width="1.6"/>
+      <circle cx="88" cy="44" r="2.2" fill="#18181b"/>
+      <circle cx="98" cy="44" r="2.2" fill="#18181b"/>
+      <circle cx="93" cy="49" r="2.2" fill="#18181b"/>
+      <circle cx="88" cy="54" r="2.2" fill="#18181b"/>
+      <circle cx="98" cy="54" r="2.2" fill="#18181b"/>
+    </svg>`,
+    load: () => import('./liars-dice/index.js'),
+  },
+  {
+    id: 'roulette',
+    name: '幸運輪盤',
+    enName: 'Roulette',
+    category: 'strategy',
+    players: '1–4 人',
+    maxPlayers: 4,
+    hasTableHud: true,
+    allowedPlayerCounts: [1, 2, 3, 4],
+    sideLabels: ['1號位', '2號位', '3號位', '4號位'],
+    settingsSchema: [
+      {
+        key: 'playerCount',
+        label: '參賽人數',
+        type: 'segmented',
+        options: [
+          { value: 1, label: '1人單機' },
+          { value: 2, label: '2 人' },
+          { value: 3, label: '3 人' },
+          { value: 4, label: '4 人' },
+        ],
+      },
+      {
+        key: 'totalRounds',
+        label: '比賽局數',
+        type: 'segmented',
+        options: [
+          { value: 5, label: '5 局快賽' },
+          { value: 10, label: '10 局標準' },
+        ],
+      },
+    ],
+    tags: ['單零輪盤', '紅黑綠', '唯一綠0', '1-4人籌碼戰'],
+    summary: '經典歐式單零輪盤（18 紅、18 黑、僅 1 格綠 0）！流暢轉盤與象牙球落袋動畫，支援紅/黑/綠(0)、單雙大小打數與 0–36 直押，每局逐筆拆解命中原因與賠率。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-felt-fill)" stroke="var(--border-strong)"/>
+      <circle cx="60" cy="38" r="25" fill="#3b1d0c" stroke="#f59e0b" stroke-width="2"/>
+      <circle cx="60" cy="38" r="20" fill="#18181b" stroke="#facc15" stroke-width="1"/>
+      <path d="M60 18 A20 20 0 0 1 67 19.3 L63.5 28.5 A10 10 0 0 0 60 28 Z" fill="#16a34a"/>
+      <path d="M67 19.3 A20 20 0 0 1 78 29 L69 33.5 A10 10 0 0 0 63.5 28.5 Z" fill="#dc2626"/>
+      <path d="M78 29 A20 20 0 0 1 78 47 L69 42.5 A10 10 0 0 0 69 33.5 Z" fill="#18181b"/>
+      <path d="M78 47 A20 20 0 0 1 60 58 L60 48 A10 10 0 0 0 69 42.5 Z" fill="#dc2626"/>
+      <path d="M60 58 A20 20 0 0 1 42 47 L51 42.5 A10 10 0 0 0 60 48 Z" fill="#18181b"/>
+      <path d="M42 47 A20 20 0 0 1 42 29 L51 33.5 A10 10 0 0 0 51 42.5 Z" fill="#dc2626"/>
+      <path d="M42 29 A20 20 0 0 1 60 18 L60 28 A10 10 0 0 0 51 33.5 Z" fill="#18181b"/>
+      <circle cx="60" cy="38" r="9" fill="#1e293b" stroke="#facc15" stroke-width="1.5"/>
+      <text x="60" y="41.5" text-anchor="middle" font-size="9" font-weight="900" fill="#4ade80">0</text>
+      <circle cx="64" cy="22" r="2.6" fill="#ffffff"/>
+    </svg>`,
+    load: () => import('./roulette/index.js'),
+  },
+  {
     id: 'reversi',
     name: '黑白棋',
     enName: 'Reversi',
