@@ -1,4 +1,5 @@
 import { BANQI_LABELS, BANQI_RULE_DESCRIPTIONS } from './BanqiModel.js';
+import { getViewportMetrics, resolveBoardRotation } from '../../core/DisplayMode.js';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -16,17 +17,19 @@ export class BanqiView {
     this.lastState = null;
     this.lastCtx = null;
     this.openTipKey = null;
+    this.rotateOverride = null;
 
     this.mount.innerHTML = `
       <div class="game-controls-bar bq-rules-bar" id="bq-rules-bar"></div>
       <div class="game-controls-bar" id="bq-status"></div>
-      <div class="board-frame bq-frame">
+      <div class="board-frame bq-frame" id="bq-frame">
         <div class="bq-board" id="bq-board"></div>
       </div>
       <div class="score-summary" id="bq-captured"></div>
     `;
     this.rulesBar = this.mount.querySelector('#bq-rules-bar');
     this.statusBar = this.mount.querySelector('#bq-status');
+    this.frameEl = this.mount.querySelector('#bq-frame');
     this.boardEl = this.mount.querySelector('#bq-board');
     this.capturedEl = this.mount.querySelector('#bq-captured');
 
@@ -43,6 +46,12 @@ export class BanqiView {
       if (ev.target.closest('button[data-action="end-chain"]')) {
         this.selected = null;
         this.lastCtx?.dispatch({ type: 'endChain' });
+        return;
+      }
+      if (ev.target.closest('button[data-action="toggle-rotate"]')) {
+        const curVertical = this._isVerticalBoard();
+        this.rotateOverride = curVertical ? 'natural' : 'rotated';
+        if (this.lastState && this.lastCtx) this.render(this.lastState, this.lastCtx);
       }
     });
 
@@ -52,8 +61,27 @@ export class BanqiView {
         if (this.lastState && this.lastCtx) this.render(this.lastState, this.lastCtx);
       }
     };
-    document.addEventListener('click', this._onDocClick);
+    this._onLayoutChange = () => {
+      if (this.lastState && this.lastCtx) this.render(this.lastState, this.lastCtx);
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('click', this._onDocClick);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('tabletop:layoutchange', this._onLayoutChange);
+    }
     this.boardEl.addEventListener('click', (ev) => this._onClick(ev));
+  }
+
+  _isVerticalBoard() {
+    const isFullscreen = typeof document !== 'undefined' && document.body?.classList?.contains('is-game-fullscreen');
+    const metrics = getViewportMetrics();
+    return resolveBoardRotation('banqi', {
+      isFullscreen,
+      orientation: metrics.orientation,
+      isHandheld: metrics.isHandheld,
+      override: this.rotateOverride,
+    });
   }
 
   _onClick(ev) {
@@ -168,9 +196,16 @@ export class BanqiView {
       ? `<button type="button" class="btn btn-primary btn-sm" data-action="end-chain">✋ 結束連吃（換對手）</button>`
       : '';
 
+    const isVertical = this._isVerticalBoard();
+    this.frameEl?.classList?.toggle('is-vertical', isVertical);
+    this.boardEl?.classList?.toggle('is-vertical', isVertical);
+
     this.statusBar.innerHTML = `
       <span class="tag">${escapeHtml(nameOf(0))}：${colorText(state.sideColors[0])}</span>
       <span class="tag">${escapeHtml(nameOf(1))}：${colorText(state.sideColors[1])}</span>
+      <button type="button" class="btn btn-sm bq-rotate-btn" data-action="toggle-rotate" title="切換棋盤直向／橫向">
+        ${isVertical ? '🔄 轉橫盤' : '🔄 轉直盤'}
+      </button>
       ${chainBtnHtml}
     `;
 
@@ -179,8 +214,12 @@ export class BanqiView {
     this._prevMoveKey = moveKey;
 
     const cells = [];
-    for (let r = 0; r < 4; r += 1) {
-      for (let c = 0; c < 8; c += 1) {
+    const vRows = isVertical ? 8 : 4;
+    const vCols = isVertical ? 4 : 8;
+    for (let vr = 0; vr < vRows; vr += 1) {
+      for (let vc = 0; vc < vCols; vc += 1) {
+        const r = isVertical ? 3 - vc : vr;
+        const c = isVertical ? vr : vc;
         const p = state.board[r][c];
         const isSel = activeSel?.r === r && activeSel?.c === c;
         const legal = legalMap.get(`${r},${c}`);
@@ -225,7 +264,12 @@ export class BanqiView {
   }
 
   destroy() {
-    document.removeEventListener('click', this._onDocClick);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('click', this._onDocClick);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('tabletop:layoutchange', this._onLayoutChange);
+    }
     this.mount.innerHTML = '';
   }
 }

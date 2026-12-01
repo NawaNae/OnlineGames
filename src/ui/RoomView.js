@@ -1,4 +1,9 @@
 import { showToast } from './Toast.js';
+import {
+  isStandaloneAppMode,
+  getViewportMetrics,
+  computeFitScale,
+} from '../core/DisplayMode.js';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -502,25 +507,43 @@ export class RoomView {
     this._settlementApproved = false;
     this._turnAnimBusy = false;
     this._isFullscreen = false;
+    this._isAppMode = isStandaloneAppMode();
+    this._userExitedAutoFs = false;
     this._fsMenuOpen = false;
     this._fsChatOpen = false;
+    this._fsPlayersOpen = false;
+    this._lastLayoutKey = '';
+    this._fitRafId = null;
     this._openHelpKey = null;
     this._onDocHelpClose = (ev) => {
       if (this._openHelpKey && !ev.target.closest('.rule-help-wrap')) {
         this._openHelpKey = null;
         if (this.lastRenderData?.roomPhase === 'lobby') this._renderLobby(this.lastRenderData);
       }
+      if (this._fsMenuOpen && !ev.target.closest('#fs-menu-popover') && !ev.target.closest('#fs-menu-toggle')) {
+        this._fsMenuOpen = false;
+        if (this.fsMenuEl) this.fsMenuEl.hidden = true;
+      }
     };
     document.addEventListener('click', this._onDocHelpClose);
     this._onFsChange = () => {
       if (!document.fullscreenElement && this._nativeFsActive) {
         this._nativeFsActive = false;
+        this._userExitedAutoFs = true;
         this._setFullscreenClass(false);
       }
     };
+    this._onViewportResize = () => {
+      if (this._isFullscreen) this._scheduleFullscreenSync();
+    };
     this._nativeFsActive = false;
     document.addEventListener('fullscreenchange', this._onFsChange);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', this._onViewportResize);
+      window.addEventListener('orientationchange', this._onViewportResize);
+    }
     this._renderShell();
+    this._initStageObservers();
   }
 
   _renderShell() {
@@ -560,29 +583,38 @@ export class RoomView {
               <span id="fs-status-text">對局進行中</span>
             </div>
             <div class="fs-hud-actions">
+              <button type="button" class="fs-pill-btn" id="fs-players-toggle" aria-label="玩家與排名" title="玩家與排名">🏆</button>
+              <button type="button" class="fs-pill-btn" id="fs-settings-btn" aria-label="外觀與動畫設定" title="設定與動畫開關">⚙️</button>
               <button type="button" class="fs-pill-btn" id="fs-menu-toggle" aria-label="展開快捷操作" title="對局選單">☰</button>
               <button type="button" class="fs-pill-btn fs-exit-btn" id="fs-exit-btn" aria-label="退出全螢幕" title="退出全螢幕">✕</button>
             </div>
             <div class="fs-menu-popover" id="fs-menu-popover" hidden>
+              <button type="button" class="btn btn-sm" data-fs-act="players" id="fs-players-btn">🏆 玩家與排名</button>
+              <button type="button" class="btn btn-sm" data-fs-act="settings" id="fs-menu-settings-btn">⚙️ 外觀與動畫設定</button>
               <button type="button" class="btn btn-sm" data-fs-act="undo" id="fs-undo-btn">↩️ 悔棋</button>
               <button type="button" class="btn btn-sm" data-fs-act="chat" id="fs-chat-btn">💬 聊天室</button>
               <button type="button" class="btn btn-sm" data-fs-act="reset">🔄 重新開局</button>
               <button type="button" class="btn btn-sm btn-danger" data-fs-act="resign" id="fs-resign-btn">🏳️ 認輸</button>
-              <button type="button" class="btn btn-sm" data-fs-act="lobby" id="fs-lobby-btn">⚙️ 返回房間</button>
+              <button type="button" class="btn btn-sm" data-fs-act="lobby" id="fs-lobby-btn">🚪 返回房間</button>
               <button type="button" class="btn btn-primary btn-sm" data-fs-act="exit">⛶ 退出全螢幕</button>
             </div>
           </div>
 
           <div id="lobby-mount" class="room-lobby-wrap"></div>
-          <div class="board-mount" id="board-mount"></div>
+          <div class="fs-stage-viewport" id="fs-stage-viewport">
+            <div class="board-mount" id="board-mount"></div>
+          </div>
           <div class="settlement-overlay" id="settlement-overlay" hidden></div>
         </section>
 
         <aside class="room-sidebar" id="room-sidebar">
           <section class="panel" id="players-panel">
             <h3 class="panel-title">
-              <span>對局玩家</span>
-              <span class="status-badge" id="conn-badge-players">本地遊戲</span>
+              <span>對局玩家與排名</span>
+              <span class="row-inline">
+                <span class="status-badge" id="conn-badge-players">本地遊戲</span>
+                <button type="button" class="btn btn-sm fs-drawer-close-btn" id="fs-players-close-btn" hidden>✕</button>
+              </span>
             </h3>
             <div id="players-list"></div>
             <div id="spectators-sidebar-slot"></div>
@@ -615,13 +647,16 @@ export class RoomView {
     `;
 
     this.layoutEl = this.root.querySelector('#room-layout');
+    this.stageEl = this.root.querySelector('#room-stage');
     this.sidebarEl = this.root.querySelector('#room-sidebar');
+    this.stageViewportEl = this.root.querySelector('#fs-stage-viewport');
     this.boardMount = this.root.querySelector('#board-mount');
     this.lobbyMount = this.root.querySelector('#lobby-mount');
     this.settlementEl = this.root.querySelector('#settlement-overlay');
     this.endgameConfirmSlot = this.root.querySelector('#endgame-confirm-slot');
     this.fsHudEl = this.root.querySelector('#fs-floating-hud');
     this.fsMenuEl = this.root.querySelector('#fs-menu-popover');
+    this.playersPanelEl = this.root.querySelector('#players-panel');
     this.chatPanelEl = this.root.querySelector('#chat-panel');
 
     this.root.querySelector('#back-portal-btn').addEventListener('click', () => this.handlers.onBack());
@@ -646,8 +681,29 @@ export class RoomView {
     });
 
     // Fullscreen floating HUD controls
-    this.root.querySelector('#fs-exit-btn').addEventListener('click', () => this.exitFullscreen());
-    this.root.querySelector('#fs-menu-toggle').addEventListener('click', () => {
+    this.root.querySelector('#fs-exit-btn').addEventListener('click', () => {
+      this._userExitedAutoFs = true;
+      this.exitFullscreen();
+    });
+    this.root.querySelector('#fs-players-toggle').addEventListener('click', () => {
+      this._fsPlayersOpen = !this._fsPlayersOpen;
+      if (this._fsPlayersOpen) {
+        this._fsChatOpen = false;
+        this.chatPanelEl?.classList.remove('fs-chat-drawer-open');
+      }
+      this.playersPanelEl?.classList.toggle('fs-players-drawer-open', this._fsPlayersOpen);
+    });
+    this.root.querySelector('#fs-players-close-btn').addEventListener('click', () => {
+      this._fsPlayersOpen = false;
+      this.playersPanelEl?.classList.remove('fs-players-drawer-open');
+    });
+    this.root.querySelector('#fs-settings-btn').addEventListener('click', () => {
+      this._fsMenuOpen = false;
+      if (this.fsMenuEl) this.fsMenuEl.hidden = true;
+      this.handlers.onOpenSettings?.();
+    });
+    this.root.querySelector('#fs-menu-toggle').addEventListener('click', (ev) => {
+      ev.stopPropagation();
       this._fsMenuOpen = !this._fsMenuOpen;
       this.fsMenuEl.hidden = !this._fsMenuOpen;
     });
@@ -661,8 +717,19 @@ export class RoomView {
       const act = btn.dataset.fsAct;
       this._fsMenuOpen = false;
       this.fsMenuEl.hidden = true;
-      if (act === 'exit') this.exitFullscreen();
-      else if (act === 'undo') this.handlers.onUndo?.();
+      if (act === 'exit') {
+        this._userExitedAutoFs = true;
+        this.exitFullscreen();
+      } else if (act === 'settings') {
+        this.handlers.onOpenSettings?.();
+      } else if (act === 'players') {
+        this._fsPlayersOpen = !this._fsPlayersOpen;
+        if (this._fsPlayersOpen) {
+          this._fsChatOpen = false;
+          this.chatPanelEl?.classList.remove('fs-chat-drawer-open');
+        }
+        this.playersPanelEl?.classList.toggle('fs-players-drawer-open', this._fsPlayersOpen);
+      } else if (act === 'undo') this.handlers.onUndo?.();
       else if (act === 'reset') this.handlers.onReset?.();
       else if (act === 'resign') this.handlers.onResign?.();
       else if (act === 'lobby') {
@@ -670,6 +737,10 @@ export class RoomView {
         this.handlers.onReturnLobby?.();
       } else if (act === 'chat') {
         this._fsChatOpen = !this._fsChatOpen;
+        if (this._fsChatOpen) {
+          this._fsPlayersOpen = false;
+          this.playersPanelEl?.classList.remove('fs-players-drawer-open');
+        }
         this.chatPanelEl.classList.toggle('fs-chat-drawer-open', this._fsChatOpen);
       }
     });
@@ -743,17 +814,131 @@ export class RoomView {
     });
   }
 
+  isFullscreen() {
+    return Boolean(this._isFullscreen);
+  }
+
+  _initStageObservers() {
+    if (typeof ResizeObserver === 'function' && this.stageEl) {
+      this._resizeObserver = new ResizeObserver(() => {
+        if (this._isFullscreen) this._scheduleFullscreenSync();
+      });
+      this._resizeObserver.observe(this.stageEl);
+    }
+    if (typeof MutationObserver === 'function' && this.boardMount) {
+      this._mutationObserver = new MutationObserver(() => {
+        if (this._isFullscreen) this._scheduleFullscreenSync();
+      });
+      this._mutationObserver.observe(this.boardMount, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class', 'hidden'],
+      });
+    }
+  }
+
+  _scheduleFullscreenSync() {
+    if (typeof requestAnimationFrame !== 'function') {
+      this._syncFullscreenStageLayout();
+      return;
+    }
+    if (this._fitRafId !== null) return;
+    this._fitRafId = requestAnimationFrame(() => {
+      this._fitRafId = null;
+      this._syncFullscreenStageLayout();
+    });
+  }
+
+  _clearBoardFitTransform() {
+    if (!this.boardMount) return;
+    this.boardMount.style.transform = '';
+    this.boardMount.style.transformOrigin = '';
+    delete this.boardMount.dataset.fitScale;
+  }
+
+  _syncFullscreenStageLayout() {
+    if (!this._isFullscreen || !this.stageEl || !this.stageViewportEl || !this.boardMount) {
+      this._clearBoardFitTransform();
+      return;
+    }
+
+    const metrics = getViewportMetrics();
+    document.body.dataset.fsOrient = metrics.orientation;
+    document.body.dataset.fsHandheld = metrics.isHandheld ? '1' : '0';
+    document.body.dataset.fsGame = this.gameMeta.id;
+
+    const availW = Math.max(0, this.stageViewportEl.clientWidth);
+    const availH = Math.max(0, this.stageViewportEl.clientHeight);
+    if (availW > 0 && availH > 0) {
+      this.stageEl.style.setProperty('--fs-stage-w', `${availW}px`);
+      this.stageEl.style.setProperty('--fs-stage-h', `${availH}px`);
+    }
+
+    const layoutKey = `${this._isFullscreen}|${metrics.orientation}|${metrics.isHandheld}|${metrics.isTallHandheldPortrait}`;
+    if (layoutKey !== this._lastLayoutKey) {
+      this._lastLayoutKey = layoutKey;
+      if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('tabletop:layoutchange', {
+          detail: { isFullscreen: this._isFullscreen, ...metrics },
+        }));
+      }
+    }
+
+    // Measure natural size without transform and apply fit-to-viewport safety scale only if needed
+    this._clearBoardFitTransform();
+    if (availW <= 0 || availH <= 0) return;
+
+    const mount = this.boardMount;
+    const rect = mount.getBoundingClientRect();
+    let contentW = Math.max(rect.width, mount.scrollWidth);
+    let contentH = Math.max(rect.height, mount.scrollHeight);
+
+    for (const ch of mount.children) {
+      const cr = ch.getBoundingClientRect();
+      if (cr.width > contentW) contentW = cr.width;
+      if (ch.scrollWidth > contentW) contentW = ch.scrollWidth;
+    }
+
+    const scale = computeFitScale(contentW, contentH, availW, availH, 0.42);
+    if (scale < 0.995) {
+      mount.style.transformOrigin = 'center center';
+      mount.style.transform = `scale(${scale})`;
+      mount.dataset.fitScale = String(scale);
+    }
+  }
+
   _setFullscreenClass(active) {
     this._isFullscreen = active;
     document.body.classList.toggle('is-game-fullscreen', active);
     if (this.fsHudEl) this.fsHudEl.hidden = !active;
     const chatClose = this.root.querySelector('#fs-chat-close-btn');
     if (chatClose) chatClose.hidden = !active;
+    const playersClose = this.root.querySelector('#fs-players-close-btn');
+    if (playersClose) playersClose.hidden = !active;
     if (!active) {
       this._fsMenuOpen = false;
       this._fsChatOpen = false;
+      this._fsPlayersOpen = false;
       if (this.fsMenuEl) this.fsMenuEl.hidden = true;
       this.chatPanelEl?.classList.remove('fs-chat-drawer-open');
+      this.playersPanelEl?.classList.remove('fs-players-drawer-open');
+      delete document.body.dataset.fsOrient;
+      delete document.body.dataset.fsHandheld;
+      delete document.body.dataset.fsGame;
+      this.stageEl?.style.removeProperty('--fs-stage-w');
+      this.stageEl?.style.removeProperty('--fs-stage-h');
+      this._clearBoardFitTransform();
+      this._lastLayoutKey = '';
+      if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+        const metrics = getViewportMetrics();
+        window.dispatchEvent(new CustomEvent('tabletop:layoutchange', {
+          detail: { isFullscreen: false, ...metrics },
+        }));
+      }
+    } else {
+      this._syncFullscreenStageLayout();
+      this._scheduleFullscreenSync();
     }
     const fsBtn = this.root.querySelector('#fullscreen-game-btn');
     if (fsBtn) fsBtn.textContent = active ? '✕ 退出全螢幕' : '⛶ 全螢幕';
@@ -761,14 +946,18 @@ export class RoomView {
 
   async toggleFullscreen() {
     if (this._isFullscreen) {
+      this._userExitedAutoFs = true;
       await this.exitFullscreen();
     } else {
+      this._userExitedAutoFs = false;
       await this.enterFullscreen();
     }
   }
 
-  async enterFullscreen() {
+  async enterFullscreen({ auto = false } = {}) {
+    if (!auto) this._userExitedAutoFs = false;
     this._setFullscreenClass(true);
+    if (auto) return;
     try {
       if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
         await document.documentElement.requestFullscreen();
@@ -1556,8 +1745,15 @@ export class RoomView {
     const isLocal = transportMode === 'local';
     const isEnded = state.winner !== null && state.winner !== undefined;
 
-    if (isLobby && this._isFullscreen) {
-      this.exitFullscreen();
+    if (isLobby) {
+      this._userExitedAutoFs = false;
+      if (this._isFullscreen) this.exitFullscreen();
+    } else if (this._isAppMode && !this._isFullscreen && !this._userExitedAutoFs) {
+      this.enterFullscreen({ auto: true });
+    }
+
+    if (this._isFullscreen) {
+      this._scheduleFullscreenSync();
     }
 
     if (!isEnded || isLobby) {
@@ -1569,6 +1765,7 @@ export class RoomView {
     }
 
     this.lobbyMount.style.display = isLobby ? '' : 'none';
+    if (this.stageViewportEl) this.stageViewportEl.style.display = isLobby ? 'none' : '';
     this.boardMount.style.display = isLobby ? 'none' : '';
     this._renderSettlement(data);
 
@@ -1772,8 +1969,18 @@ export class RoomView {
   }
 
   destroy() {
+    if (this._fitRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this._fitRafId);
+      this._fitRafId = null;
+    }
+    this._resizeObserver?.disconnect?.();
+    this._mutationObserver?.disconnect?.();
     document.removeEventListener('fullscreenchange', this._onFsChange);
     document.removeEventListener('click', this._onDocHelpClose);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('resize', this._onViewportResize);
+      window.removeEventListener('orientationchange', this._onViewportResize);
+    }
     this.exitFullscreen();
     this.root.innerHTML = '';
   }

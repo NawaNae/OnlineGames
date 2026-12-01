@@ -11,15 +11,21 @@ import { PortalController } from './portal/PortalController.js';
 import { RoomView } from './ui/RoomView.js';
 import { showToast } from './ui/Toast.js';
 import { GAME_REGISTRY, getGameMeta } from './games/registry.js';
+import { isStandaloneAppMode } from './core/DisplayMode.js';
 
 const bus = new EventBus();
 const profileModel = new UserProfileModel();
 const themeModel = new ThemeModel();
 const router = new Router();
 
+if (typeof document !== 'undefined') {
+  document.documentElement.dataset.appMode = isStandaloneAppMode() ? 'standalone' : 'browser';
+}
+
 const appRoot = document.getElementById('app-root');
 let activeController = null;
 let activeSession = null;
+let activeRoomView = null;
 
 // ---------------- Theme & Motion Wiring (Inside Dedicated Settings Dialog) ----------------
 function syncThemeUI() {
@@ -106,6 +112,17 @@ quickNicknameInput?.addEventListener('keydown', (ev) => {
   }
 });
 
+function syncFullscreenSettingRow() {
+  const row = document.getElementById('settings-fullscreen-row');
+  const btn = document.getElementById('settings-fs-toggle-btn');
+  if (!row || !btn) return;
+  const inMatch = Boolean(activeRoomView && activeRoomView.lastRenderData?.roomPhase !== 'lobby');
+  row.hidden = !inMatch;
+  if (inMatch) {
+    btn.textContent = activeRoomView.isFullscreen?.() ? '✕ 退出全螢幕' : '⛶ 進入全螢幕';
+  }
+}
+
 function openSettingsDialog() {
   const p = profileModel.getProfile();
   draftAvatar = p.avatar;
@@ -118,8 +135,15 @@ function openSettingsDialog() {
     `).join('');
   }
   syncThemeUI();
+  syncFullscreenSettingRow();
   settingsDialog?.showModal();
 }
+
+document.getElementById('settings-fs-toggle-btn')?.addEventListener('click', async () => {
+  if (!activeRoomView) return;
+  await activeRoomView.toggleFullscreen();
+  syncFullscreenSettingRow();
+});
 
 avatarPicker?.addEventListener('click', (ev) => {
   const btn = ev.target.closest('button[data-avatar]');
@@ -151,6 +175,7 @@ function cleanupActive() {
   activeSession = null;
   activeController?.destroy?.();
   activeController = null;
+  activeRoomView = null;
 }
 
 async function mountRoute(route) {
@@ -198,6 +223,7 @@ async function mountRoute(route) {
 
     const roomView = new RoomView(appRoot, meta, {
       onBack: () => router.navigate('#/'),
+      onOpenSettings: () => openSettingsDialog(),
       onUndo: () => activeSession?.requestUndo(),
       onResign: () => activeSession?.resign(),
       onRespondProposal: (accepted) => activeSession?.respondToProposal(accepted),
@@ -274,6 +300,7 @@ async function mountRoute(route) {
       initialRoomCode,
       initialPassword,
     });
+    activeRoomView = roomView;
 
     const { model, view } = mod.createGame(roomView.getBoardMount(), {
       onResetWithOptions: (opts) => activeSession?.resetGame(opts),

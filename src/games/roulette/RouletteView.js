@@ -1,5 +1,9 @@
 import { renderPlayerHudStrip } from '../../ui/PlayerHud.js';
 import {
+  getViewportMetrics,
+  isPortraitHandheldRouletteSpotlight,
+} from '../../core/DisplayMode.js';
+import {
   RL_WHEEL_ORDER,
   getPocketColor,
   formatBetLabel,
@@ -133,6 +137,7 @@ export class RouletteView {
 
     this.selectedChip = 50;
     this.showNumberGrid = false;
+    this.wheelPeekOpen = false;
 
     // Wheel animation state
     this.lastSpinSeq = 0;
@@ -147,6 +152,22 @@ export class RouletteView {
     this.mount.innerHTML = '<div class="rl-table" id="rl-table"></div>';
     this.tableEl = this.mount.querySelector('#rl-table');
     this.tableEl.addEventListener('click', (ev) => this._onClick(ev));
+    this._onLayoutChange = () => {
+      if (this.lastState && this.lastCtx && !this._spinning) this._renderNow();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('tabletop:layoutchange', this._onLayoutChange);
+    }
+  }
+
+  _isPortraitSpotlight() {
+    const isFullscreen = typeof document !== 'undefined' && document.body?.classList?.contains('is-game-fullscreen');
+    const metrics = getViewportMetrics();
+    return isPortraitHandheldRouletteSpotlight({
+      isFullscreen,
+      orientation: metrics.orientation,
+      isTallHandheldPortrait: metrics.isTallHandheldPortrait,
+    });
   }
 
   _cancelSpinAnim({ notify = false } = {}) {
@@ -274,6 +295,18 @@ export class RouletteView {
       return;
     }
 
+    if (ev.target.closest('button[data-action="open-wheel-peek"]')) {
+      this.wheelPeekOpen = true;
+      this._renderNow();
+      return;
+    }
+
+    if (ev.target.closest('button[data-action="close-wheel-peek"]')) {
+      this.wheelPeekOpen = false;
+      this._renderNow();
+      return;
+    }
+
     const chipBtn = ev.target.closest('button[data-chip]');
     if (chipBtn) {
       const val = chipBtn.dataset.chip;
@@ -286,6 +319,7 @@ export class RouletteView {
 
     if (ev.target.closest('button[data-action="next-round"]')) {
       if (state.phase === 'round_end' && state.winner === null) {
+        this.wheelPeekOpen = false;
         this._dispatch({ type: 'nextRound' });
       }
       return;
@@ -689,6 +723,55 @@ export class RouletteView {
       ? '🎡 輪盤旋轉中…等待象牙球落定！'
       : this._resolveEventText(state.lastEvent, state, nameOf);
 
+    const isPortraitSpotlight = this._isPortraitSpotlight();
+    this.tableEl.classList?.toggle('is-portrait-spotlight', isPortraitSpotlight);
+
+    if (isPortraitSpotlight) {
+      const showGachaModal = this._spinning || state.phase === 'round_end' || this.wheelPeekOpen;
+      const gachaOverlayHtml = showGachaModal ? `
+        <div class="rl-gacha-overlay ${this._spinning ? 'is-spinning' : 'is-settled'}">
+          <div class="rl-gacha-card">
+            <div class="rl-gacha-head">
+              <span class="rl-gacha-badge">${this._spinning ? '✨ 開獎轉盤中' : (state.phase === 'round_end' ? `🏆 第 ${state.round} 局開獎結果` : '🎡 歐式單零輪盤')}</span>
+              ${!this._spinning && state.phase === 'bet'
+                ? '<button type="button" class="btn btn-sm" data-action="close-wheel-peek">✕ 回到下注</button>'
+                : ''}
+            </div>
+            <div class="rl-wheel-wrap rl-gacha-wheel">${wheelSvg}</div>
+            <div class="rl-gacha-body">
+              ${resultCardHtml || `
+                <div class="rl-history-bar">
+                  <div class="rl-history-stats">
+                    <span>近期開獎</span>
+                    <span class="rl-stat-pill is-red"><span class="rl-dot is-red" aria-hidden="true"></span>紅 ${redCnt}</span>
+                    <span class="rl-stat-pill is-black"><span class="rl-dot is-black" aria-hidden="true"></span>黑 ${blackCnt}</span>
+                    <span class="rl-stat-pill is-green"><span class="rl-dot is-green" aria-hidden="true"></span>綠 ${greenCnt}</span>
+                  </div>
+                  <div class="rl-beads-row">${historyHtml}</div>
+                </div>
+              `}
+            </div>
+          </div>
+        </div>
+      ` : '';
+
+      this.tableEl.innerHTML = `
+        ${renderPlayerHudStrip(hudItems)}
+        <div class="rl-mini-wheel-bar">
+          <div class="rl-mini-bar-left">
+            <span class="tag">第 ${state.round}/${state.options.totalRounds} 局</span>
+            <div class="rl-beads-row">${historyHtml}</div>
+          </div>
+          <button type="button" class="btn btn-sm rl-peek-btn" data-action="open-wheel-peek">🎡 輪盤</button>
+        </div>
+        <div class="rl-spotlight-bet-wrap">
+          ${bettingPanelHtml || '<div class="muted" style="text-align:center;padding:12px;">等待下一局…</div>'}
+        </div>
+        ${gachaOverlayHtml}
+      `;
+      return;
+    }
+
     this.tableEl.innerHTML = `
       ${renderPlayerHudStrip(hudItems)}
       <div class="fixed-action-dock">
@@ -720,6 +803,9 @@ export class RouletteView {
   }
 
   destroy() {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('tabletop:layoutchange', this._onLayoutChange);
+    }
     this._cancelSpinAnim({ notify: true });
     this.mount.innerHTML = '';
   }

@@ -293,20 +293,32 @@ export class YachtDiceView {
       </div>
 
       <div class="yd-sheet-wrap">
-        <table class="yd-sheet">
-          <thead>
-            <tr>
-              <th>計分項目</th>
-              ${headerCells}
-            </tr>
-          </thead>
-          <tbody>
-            ${upperCats.map(renderRow).join('')}
-            ${upperSubRow}
-            ${lowerCats.map(renderRow).join('')}
-            ${totalRow}
-          </tbody>
-        </table>
+        <div class="yd-sheet-split">
+          <table class="yd-sheet yd-sheet-upper">
+            <thead>
+              <tr>
+                <th>上區項目</th>
+                ${headerCells}
+              </tr>
+            </thead>
+            <tbody>
+              ${upperCats.map(renderRow).join('')}
+              ${upperSubRow}
+            </tbody>
+          </table>
+          <table class="yd-sheet yd-sheet-lower">
+            <thead>
+              <tr>
+                <th>下區組合</th>
+                ${headerCells}
+              </tr>
+            </thead>
+            <tbody>
+              ${lowerCats.map(renderRow).join('')}
+              ${totalRow}
+            </tbody>
+          </table>
+        </div>
       </div>
     `;
   }

@@ -982,13 +982,36 @@ dialog.profile-dialog::backdrop {
     display: none;
   }
   .bq-rules-bar .rule-help-popover {
-    left: 0;
-    transform: translateY(4px);
-    max-width: min(260px, 84vw);
+    display: none;
+    position: fixed;
+    left: 50%;
+    top: max(54px, calc(env(safe-area-inset-top) + 48px));
+    bottom: auto;
+    transform: translateX(-50%);
+    max-width: min(300px, calc(100dvw - 24px));
+    z-index: 88;
   }
   .bq-rules-bar .rule-help-wrap.is-open .rule-help-popover {
-    transform: translateY(0);
+    display: block;
+    transform: translateX(-50%);
   }
+}
+
+body.is-game-fullscreen .bq-rules-bar .rule-help-popover {
+  display: none;
+  position: fixed;
+  left: 50%;
+  top: max(52px, calc(env(safe-area-inset-top) + 48px));
+  bottom: auto;
+  transform: translateX(-50%);
+  max-width: min(320px, calc(100dvw - 24px));
+  z-index: 88;
+}
+
+body.is-game-fullscreen .bq-rules-bar .rule-help-wrap.is-open .rule-help-popover {
+  display: block;
+  opacity: 1;
+  visibility: visible;
 }
 
 .lobby-members-list {
@@ -1702,10 +1725,13 @@ a.game-card {
 }
 
 /* ==========================================================================
-   Immersive Fullscreen Game Mode (Board / Cards Only + Floating HUD)
+   Immersive Fullscreen Game Mode (Zero-Scroll Locked Viewport + Floating HUD)
    ========================================================================== */
 body.is-game-fullscreen {
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  height: 100dvh;
 }
 
 body.is-game-fullscreen .app-header {
@@ -1716,15 +1742,21 @@ body.is-game-fullscreen .app-main {
   max-width: none;
   padding: 0;
   margin: 0;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 body.is-game-fullscreen .room-layout {
   display: block;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 body.is-game-fullscreen .room-stage {
   position: fixed;
   inset: 0;
+  width: 100dvw;
+  height: 100dvh;
   z-index: 60;
   border: none;
   border-radius: 0;
@@ -1733,9 +1765,40 @@ body.is-game-fullscreen .room-stage {
   padding:
     max(46px, calc(env(safe-area-inset-top) + 42px))
     max(8px, env(safe-area-inset-right))
-    max(10px, env(safe-area-inset-bottom))
+    max(8px, env(safe-area-inset-bottom))
     max(8px, env(safe-area-inset-left));
-  overflow: auto;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.fs-stage-viewport {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+body.is-game-fullscreen .fs-stage-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body.is-game-fullscreen .board-mount {
+  flex-shrink: 0;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1751,23 +1814,30 @@ body.is-game-fullscreen .room-sidebar {
   display: none !important;
 }
 
-/* Floating Chat Drawer in Fullscreen */
-body.is-game-fullscreen .room-sidebar:has(.fs-chat-drawer-open) {
+/* Floating Chat & Players/Rankings Drawers in Fullscreen */
+body.is-game-fullscreen .room-sidebar:has(.fs-chat-drawer-open),
+body.is-game-fullscreen .room-sidebar:has(.fs-players-drawer-open) {
   display: block !important;
   position: fixed;
   right: max(10px, env(safe-area-inset-right));
-  bottom: max(10px, env(safe-area-inset-bottom));
+  top: max(50px, calc(env(safe-area-inset-top) + 46px));
   z-index: 82;
-  width: min(320px, 92vw);
+  width: min(320px, calc(100dvw - 20px));
+  max-height: calc(100dvh - 64px);
 }
 
-body.is-game-fullscreen .room-sidebar:has(.fs-chat-drawer-open) .panel:not(.fs-chat-drawer-open) {
+body.is-game-fullscreen .room-sidebar:has(.fs-chat-drawer-open) .panel:not(.fs-chat-drawer-open),
+body.is-game-fullscreen .room-sidebar:has(.fs-players-drawer-open) .panel:not(.fs-players-drawer-open) {
   display: none !important;
 }
 
-body.is-game-fullscreen .fs-chat-drawer-open {
+body.is-game-fullscreen .fs-chat-drawer-open,
+body.is-game-fullscreen .fs-players-drawer-open {
   display: block !important;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  max-height: calc(100dvh - 70px);
+  overflow-y: auto;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.48);
+  border-color: var(--border-strong);
 }
 
 .fs-floating-hud {
@@ -1779,7 +1849,7 @@ body.is-game-fullscreen .fs-chat-drawer-open {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   pointer-events: none;
 }
 
@@ -1791,9 +1861,9 @@ body.is-game-fullscreen .fs-chat-drawer-open {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  max-width: calc(100% - 92px);
-  padding: 5px 12px;
+  gap: 6px;
+  max-width: calc(100% - 166px);
+  padding: 5px 11px;
   border-radius: var(--radius-pill);
   background: var(--bg-header);
   backdrop-filter: blur(12px);
@@ -1818,13 +1888,13 @@ body.is-game-fullscreen .fs-chat-drawer-open {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
 }
 
 .fs-pill-btn {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   border: 1px solid var(--border-strong);
   background: var(--bg-header);
@@ -1833,30 +1903,66 @@ body.is-game-fullscreen .fs-chat-drawer-open {
   box-shadow: var(--shadow-md);
   display: grid;
   place-items: center;
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   font-weight: 800;
   padding: 0;
+  touch-action: manipulation;
+}
+
+.fs-pill-btn:active {
+  transform: scale(0.94);
 }
 
 .fs-menu-popover {
   pointer-events: auto;
   position: fixed;
-  top: max(46px, calc(env(safe-area-inset-top) + 44px));
+  top: max(48px, calc(env(safe-area-inset-top) + 46px));
   right: max(10px, env(safe-area-inset-right));
   z-index: 80;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px;
-  min-width: 150px;
+  gap: 7px;
+  padding: 12px;
+  min-width: 176px;
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+}
+
+.fs-menu-popover .btn {
+  min-height: 38px;
+  justify-content: flex-start;
+  padding: 7px 12px;
+  font-size: 0.84rem;
 }
 
 .fs-menu-popover[hidden] {
   display: none !important;
+}
+
+/* Mobile-friendly Settings Dialog & Touch Targets */
+@media (pointer: coarse), (max-width: 640px) {
+  .settings-dialog .segmented button {
+    min-height: 36px;
+    padding: 6px 12px;
+    font-size: 0.84rem;
+  }
+
+  .settings-dialog .btn,
+  .lobby-mode-tab,
+  .cat-pill {
+    min-height: 40px;
+    touch-action: manipulation;
+  }
+
+  .settings-row {
+    min-height: 42px;
+  }
+
+  .avatar-opt {
+    height: 44px;
+  }
 }
 
 /* ==========================================================================
@@ -1932,7 +2038,7 @@ body.is-game-fullscreen .fs-chat-drawer-open {
   }
 }
 
-/* Mobile Landscape Support: keep board fully visible within short viewport height */
+/* Mobile Landscape Support: keep board centered and maximized within short viewport height */
 @media (orientation: landscape) and (max-height: 540px) {
   .header-inner {
     padding: 4px 12px;
@@ -1955,13 +2061,38 @@ body.is-game-fullscreen .fs-chat-drawer-open {
     margin-bottom: 6px;
     font-size: 0.8rem;
   }
+}
 
-  body.is-game-fullscreen .room-stage {
-    padding:
-      max(40px, calc(env(safe-area-inset-top) + 36px))
-      max(12px, env(safe-area-inset-right))
-      max(6px, env(safe-area-inset-bottom))
-      max(12px, env(safe-area-inset-left));
-    justify-content: flex-start;
-  }
+/* Fullscreen Landscape: trim top HUD padding so board/table fills nearly 100% height */
+body.is-game-fullscreen[data-fs-orient="landscape"] .room-stage {
+  padding:
+    max(36px, calc(env(safe-area-inset-top) + 34px))
+    max(10px, env(safe-area-inset-right))
+    max(6px, env(safe-area-inset-bottom))
+    max(10px, env(safe-area-inset-left));
+  justify-content: center;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"] .fs-floating-hud {
+  top: max(4px, env(safe-area-inset-top));
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"] .fs-pill-btn {
+  width: 30px;
+  height: 30px;
+  font-size: 0.82rem;
+}
+
+body.is-game-fullscreen[data-fs-orient="landscape"] .fs-status-pill {
+  padding: 3px 10px;
+  font-size: 0.72rem;
+}
+
+body.is-game-fullscreen .spectator-live-banner,
+body.is-game-fullscreen .proposal-banner,
+body.is-game-fullscreen .endgame-confirm-banner {
+  margin-bottom: 6px;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  flex-shrink: 0;
 }
