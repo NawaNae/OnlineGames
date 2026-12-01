@@ -63,11 +63,11 @@ test('PortalModel supports GeoMaster multi-region metadata, unified Banqi, and d
   model.setQuery('海軍棋');
   assert.equal(model.getFilteredGames().some((g) => g.id === 'battleship'), true);
 
-  // Poker category includes Big Two, Blackjack, Jian Hong Dian, Old Maid, and Sevens
+  // Poker category includes Big Two, Blackjack, Jian Hong Dian, Old Maid, Sevens, and Heart Attack
   model.setQuery('');
   model.setCategory('poker');
   const pokerIds = model.getFilteredGames().map((g) => g.id);
-  for (const id of ['big-two', 'blackjack', 'jian-hong-dian', 'old-maid', 'sevens']) {
+  for (const id of ['big-two', 'blackjack', 'jian-hong-dian', 'old-maid', 'sevens', 'heart-attack']) {
     assert.equal(pokerIds.includes(id), true, `expected poker category to include "${id}"`);
   }
 });

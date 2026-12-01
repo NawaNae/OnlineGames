@@ -101,6 +101,10 @@ function extractPlayerScoreBadge(gameId, state, side) {
     }
     return { text: `蓋 ${state.coveredCounts[side] ?? 0} 張`, tone: 'muted' };
   }
+  if (gameId === 'heart-attack' && Array.isArray(state.handCounts)) {
+    const cnt = state.handCounts[side] ?? 0;
+    return { text: `${cnt} 張`, tone: cnt <= 3 ? 'ok' : (cnt >= 20 ? 'danger' : 'muted') };
+  }
   return null;
 }
 
@@ -371,6 +375,37 @@ function buildSettlementData(gameId, state, players, sideLabels) {
         name: nameOf(item.side),
         avatar: avatarOf(item.side),
         metric: item.resigned ? '已認輸' : (item.pen === 0 ? '0 點（完美通關）' : `扣 ${item.pen} 點（蓋 ${item.cov} 張）`),
+        highlight: item.side === winnerSide,
+      });
+    });
+  } else if (gameId === 'heart-attack' && Array.isArray(state.handCounts)) {
+    const winCards = winnerSide !== null ? (state.handCounts[winnerSide] ?? 0) : 0;
+    subtitle = isDraw
+      ? '平局結束'
+      : (winCards === 0 ? '率先清空所有手牌，成為心臟病神手！' : '對手全數認輸，贏得本局勝利！');
+    const order = players.map((p) => ({
+      side: p.side,
+      count: state.handCounts[p.side] ?? 0,
+      slaps: state.slapStats?.[p.side] ?? 0,
+      falseSlaps: state.falseSlaps?.[p.side] ?? 0,
+      resigned: Boolean(state.resignedSides?.includes(p.side)),
+    })).sort((a, b) => {
+      if (a.side === winnerSide) return -1;
+      if (b.side === winnerSide) return 1;
+      if (a.resigned !== b.resigned) return a.resigned ? 1 : -1;
+      return a.count - b.count;
+    });
+    order.forEach((item, idx) => {
+      rows.push({
+        rank: idx + 1,
+        side: item.side,
+        name: nameOf(item.side),
+        avatar: avatarOf(item.side),
+        metric: item.resigned
+          ? '已認輸'
+          : (item.count === 0
+            ? `0 張（完勝 · 神拍 ${item.slaps} 次）`
+            : `剩 ${item.count} 張（神拍 ${item.slaps}${item.falseSlaps > 0 ? ` · 誤拍 ${item.falseSlaps}` : ''}）`),
         highlight: item.side === winnerSide,
       });
     });

@@ -743,6 +743,62 @@ export const GAME_REGISTRY = [
     load: () => import('./sevens/index.js'),
   },
   {
+    id: 'heart-attack',
+    name: '心臟病',
+    enName: 'Heart Attack',
+    category: 'poker',
+    players: '2–6 人',
+    maxPlayers: 6,
+    hasTableHud: true,
+    allowedPlayerCounts: [2, 3, 4, 5, 6],
+    sideLabels: ['1號位', '2號位', '3號位', '4號位', '5號位', '6號位'],
+    settingsSchema: [
+      {
+        key: 'playerCount',
+        label: '參賽人數',
+        type: 'segmented',
+        options: [2, 3, 4, 5, 6].map((n) => ({ value: n, label: `${n} 人` })),
+      },
+      {
+        key: 'enableDoubleMatch',
+        label: '連張同點可拍（Double）',
+        type: 'toggle',
+        description: '開啟後，連續翻出兩張相同點數的牌（例如 7♥ 接 7♠）也會立刻觸發拍牌！',
+      },
+      {
+        key: 'enableSandwich',
+        label: '夾心三明治可拍（Sandwich）',
+        type: 'toggle',
+        description: '開啟後，最新翻出的牌與倒數第 3 張點數相同（如 5→9→5）也會觸發拍牌！',
+      },
+      {
+        key: 'showMatchHint',
+        label: '新手命中高亮提示',
+        type: 'toggle',
+        description: '開啟後，命中喊牌或特殊規則時中央牌堆會閃爍提醒；關閉則為考驗眼力的原味經典模式。',
+      },
+    ],
+    tags: ['撲克牌', '反應競速', '拍牌對決', '2-6人派對'],
+    summary: '台灣經典反應系撲克派對！輪流從 A 喊到 K 翻牌，點數命中立刻搶拍中央牌堆，最慢或誤拍者罰收整疊牌，率先清空手牌奪冠！',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-felt-fill)" stroke="var(--border-strong)"/>
+      <circle cx="33" cy="38" r="16" fill="rgba(220,38,38,0.22)" stroke="#f87171" stroke-width="1.6"/>
+      <text x="33" y="34" text-anchor="middle" font-size="7.5" font-weight="800" fill="#fecaca">喊牌</text>
+      <text x="33" y="47" text-anchor="middle" font-size="14" font-weight="900" fill="#ffffff">7</text>
+      <g transform="rotate(-7 74 39)">
+        <rect x="59" y="16" width="28" height="44" rx="4" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2"/>
+      </g>
+      <g transform="rotate(4 79 38)">
+        <rect x="65" y="15" width="28" height="44" rx="4" fill="#ffffff" stroke="#facc15" stroke-width="2"/>
+        <text x="72" y="28" font-size="10" font-weight="900" fill="#dc2626">7</text>
+        <text x="79" y="45" text-anchor="middle" font-size="16" fill="#dc2626">♥</text>
+      </g>
+      <circle cx="95" cy="21" r="9" fill="#ef4444" stroke="#fef08a" stroke-width="1.4"/>
+      <text x="95" y="24.5" text-anchor="middle" font-size="9" font-weight="900" fill="#ffffff">✋</text>
+    </svg>`,
+    load: () => import('./heart-attack/index.js'),
+  },
+  {
     id: 'geomaster',
     name: '地理大師',
     enName: 'GeoMaster',

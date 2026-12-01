@@ -4164,6 +4164,446 @@ button.pc-card:disabled {
   border-color: rgba(248, 113, 113, 0.4);
 }
 
+/* Heart Attack (心臟病) Arena, Call Dial & Slap Controls */
+.ha-felt-mat.is-slap-glow {
+  border-color: #f87171;
+  box-shadow: var(--shadow-board), 0 0 0 3px rgba(239, 68, 68, 0.4), inset 0 0 28px rgba(239, 68, 68, 0.24);
+}
+
+.ha-hud-meta {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--text-secondary);
+  text-align: center;
+  margin-top: 2px;
+}
+
+.ha-arena {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding: 12px 6px;
+  min-height: 176px;
+}
+
+.ha-call-dial {
+  width: 132px;
+  min-height: 132px;
+  padding: 12px 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.16), rgba(15, 23, 42, 0.62));
+  border: 2.5px solid rgba(251, 191, 36, 0.6);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: #ffffff;
+  text-align: center;
+  flex-shrink: 0;
+  transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+:root[data-style-theme="minimal"] .ha-call-dial {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.ha-call-dial.is-hot {
+  border-color: #ef4444;
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.42), 0 10px 24px rgba(220, 38, 38, 0.35);
+  animation: ha-heartbeat 0.72s ease-in-out infinite;
+}
+
+@keyframes ha-heartbeat {
+  0%, 100% { transform: scale(1); }
+  45% { transform: scale(1.06); }
+}
+
+.ha-call-caption {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+
+.ha-call-rank {
+  font-size: 2.6rem;
+  font-weight: 900;
+  line-height: 1.02;
+  color: #fde047;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.42);
+}
+
+:root[data-style-theme="minimal"] .ha-call-rank {
+  color: var(--accent);
+  text-shadow: none;
+}
+
+.ha-call-sub {
+  font-size: 0.68rem;
+  font-weight: 700;
+  opacity: 0.82;
+}
+
+.ha-slap-pile {
+  position: relative;
+  width: 158px;
+  height: 154px;
+  border-radius: var(--radius-lg);
+  background: rgba(15, 23, 42, 0.28);
+  border: 2px dashed rgba(255, 255, 255, 0.26);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: inherit;
+  flex-shrink: 0;
+  transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+:root[data-style-theme="minimal"] .ha-slap-pile {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+}
+
+.ha-slap-pile.is-clickable {
+  cursor: pointer;
+}
+
+.ha-slap-pile.is-clickable:hover {
+  transform: scale(1.04);
+  border-color: #facc15;
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.35);
+}
+
+.ha-slap-pile.is-clickable:active {
+  transform: scale(0.95);
+}
+
+.ha-slap-pile.is-hot {
+  border-style: solid;
+  border-color: #ef4444;
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.35);
+}
+
+.ha-pile-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  padding: 8px;
+  opacity: 0.85;
+}
+
+.ha-pile-heart {
+  font-size: 1.85rem;
+  line-height: 1;
+}
+
+.ha-pile-empty-text {
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.ha-stack-layer {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(calc(-50% + var(--stack-x, 0px)), calc(-50% + var(--stack-y, 0px))) rotate(var(--stack-rot, 0deg));
+  pointer-events: none;
+}
+
+.ha-stack-layer.is-under .pc-card {
+  filter: brightness(0.9);
+}
+
+.ha-stack-layer.is-top .pc-card {
+  width: 78px;
+  height: 112px;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.38);
+}
+
+.ha-slap-overlay {
+  position: absolute;
+  inset: 6px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.ha-slap-stamp {
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(220, 38, 38, 0.92);
+  color: #ffffff;
+  font-size: 0.76rem;
+  font-weight: 900;
+  border: 1.5px solid #fef08a;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+}
+
+.ha-recent-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 23, 42, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+:root[data-style-theme="minimal"] .ha-recent-strip {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+}
+
+.ha-recent-label {
+  font-size: 0.7rem;
+  font-weight: 800;
+  opacity: 0.82;
+}
+
+.ha-recent-cards {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ha-recent-cards .pc-card.is-latest {
+  border-color: #facc15;
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.55);
+}
+
+.ha-status-dock.is-hit {
+  border-color: var(--success);
+  background: var(--success-soft);
+}
+
+.ha-status-dock.is-penalty {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.ha-status-dock.is-race {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.ha-control-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ha-local-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ha-flip-row {
+  display: flex;
+  justify-content: center;
+}
+
+.ha-flip-btn {
+  min-height: 44px;
+  padding: 8px 18px;
+  font-size: 0.94rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.ha-slap-pads {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 8px;
+}
+
+.ha-slap-pad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 10px;
+  border-radius: var(--radius-md);
+  border: 2px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-family: inherit;
+  box-shadow: 0 3px 0 rgba(15, 23, 42, 0.16);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, border-color var(--transition-fast);
+}
+
+.ha-slap-pad:not(:disabled):hover {
+  transform: translateY(-2px);
+}
+
+.ha-slap-pad:not(:disabled):active {
+  transform: translateY(2px) scale(0.97);
+  box-shadow: none;
+}
+
+.ha-slap-pad:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.ha-slap-pad.tone-rose { border-color: #e11d48; }
+.ha-slap-pad.tone-blue { border-color: #2563eb; }
+.ha-slap-pad.tone-emerald { border-color: #059669; }
+.ha-slap-pad.tone-amber { border-color: #d97706; }
+.ha-slap-pad.tone-violet { border-color: #7c3aed; }
+.ha-slap-pad.tone-cyan { border-color: #0891b2; }
+
+.ha-slap-pad.is-slapped {
+  background: var(--success-soft);
+  border-color: var(--success);
+  color: var(--success);
+  opacity: 0.9;
+}
+
+.ha-slap-pad.is-pulse,
+.ha-mega-slap-btn.is-pulse {
+  animation: ha-heartbeat 0.72s ease-in-out infinite;
+}
+
+.ha-pad-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.ha-pad-name {
+  font-size: 0.82rem;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 92px;
+}
+
+.ha-pad-cta {
+  font-size: 0.86rem;
+  font-weight: 900;
+}
+
+.ha-p2p-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+.ha-mega-slap-btn {
+  min-height: 58px;
+  padding: 10px 18px;
+  border-radius: var(--radius-md);
+  border: 2px solid #fca5a5;
+  background: linear-gradient(145deg, #ef4444 0%, #b91c1c 100%);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 1.12rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+  box-shadow: 0 5px 14px rgba(185, 28, 28, 0.35);
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+:root[data-style-theme="minimal"] .ha-mega-slap-btn {
+  background: #dc2626;
+  border-color: #991b1b;
+  box-shadow: var(--shadow-sm);
+}
+
+.ha-mega-slap-btn:not(:disabled):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(185, 28, 28, 0.45);
+}
+
+.ha-mega-slap-btn:not(:disabled):active {
+  transform: translateY(2px) scale(0.97);
+}
+
+.ha-mega-slap-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.ha-mega-slap-btn.is-slapped {
+  background: #16a34a;
+  border-color: #86efac;
+  opacity: 0.92;
+}
+
+.ha-keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.7rem;
+  font-weight: 800;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.ha-keycap.on-primary,
+.ha-keycap.on-danger {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.45);
+  color: #ffffff;
+}
+
+.ha-ended-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  font-size: 1rem;
+  font-weight: 900;
+  color: var(--accent);
+}
+
+@media (max-width: 560px) {
+  .ha-arena { gap: 12px; min-height: 142px; padding: 8px 4px; }
+  .ha-call-dial { width: 102px; min-height: 102px; padding: 8px 6px; }
+  .ha-call-rank { font-size: 2rem; }
+  .ha-slap-pile { width: 128px; height: 128px; }
+  .ha-stack-layer.is-top .pc-card { width: 64px; height: 92px; }
+  .ha-p2p-controls { grid-template-columns: 1fr; }
+  .ha-slap-pads { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 560px) {
   .pc-felt-mat { padding: 10px; }
   .pc-card { width: 52px; height: 76px; padding: 3px 4px; }
@@ -6297,6 +6737,39 @@ body.is-game-fullscreen:not([data-fs-tier="compact"]) .jhd-capture-box {
   padding: 6px 10px;
 }
 
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .ha-arena {
+  gap: clamp(24px, 3vw, 48px);
+  min-height: clamp(220px, calc(var(--fs-stage-h, 760px) * 0.36), 360px);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .ha-call-dial {
+  width: clamp(152px, calc(var(--fs-stage-h, 760px) * 0.22), 200px);
+  min-height: clamp(152px, calc(var(--fs-stage-h, 760px) * 0.22), 200px);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .ha-call-rank {
+  font-size: clamp(3rem, 4.4vw, 4.4rem);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .ha-slap-pile {
+  width: clamp(184px, calc(var(--fs-stage-w, 1200px) * 0.16), 240px);
+  height: clamp(184px, calc(var(--fs-stage-h, 760px) * 0.26), 236px);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .ha-stack-layer.is-top .pc-card {
+  width: clamp(92px, calc(var(--fs-stage-w, 1200px) * 0.078), 118px);
+  height: clamp(132px, calc(var(--fs-stage-w, 1200px) * 0.112), 168px);
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .ha-slap-pad {
+  padding: 13px 12px;
+}
+
+body.is-game-fullscreen:not([data-fs-tier="compact"]) .ha-mega-slap-btn {
+  min-height: 66px;
+  font-size: 1.24rem;
+}
+
 /* Compact phone Poker & Playing Cards */
 body.is-game-fullscreen[data-fs-tier="compact"] .pc-felt-mat {
   padding: 8px 10px;
@@ -6357,6 +6830,67 @@ body.is-game-fullscreen[data-fs-tier="compact"] .jhd-capture-cards {
 body.is-game-fullscreen[data-fs-tier="compact"] .bj-seats-grid {
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 6px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ha-arena {
+  gap: 12px;
+  min-height: 0;
+  padding: 4px 2px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ha-call-dial {
+  width: 88px;
+  min-height: 88px;
+  padding: 6px 4px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ha-call-rank {
+  font-size: 1.75rem;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ha-slap-pile {
+  width: 112px;
+  height: 112px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ha-stack-layer.is-top .pc-card {
+  width: 56px;
+  height: 80px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ha-recent-strip,
+body.is-game-fullscreen[data-fs-tier="compact"] .ha-hud-meta {
+  display: none;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ha-local-controls {
+  gap: 6px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ha-flip-btn {
+  min-height: 36px;
+  padding: 5px 12px;
+  font-size: 0.82rem;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ha-slap-pads {
+  gap: 5px;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ha-slap-pad {
+  padding: 6px 6px;
+  gap: 2px;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ha-pad-name,
+body.is-game-fullscreen[data-fs-tier="compact"] .ha-pad-cta {
+  font-size: 0.72rem;
+}
+
+body.is-game-fullscreen[data-fs-tier="compact"] .ha-mega-slap-btn {
+  min-height: 44px;
+  font-size: 0.96rem;
 }
 
 body.is-game-fullscreen[data-fs-tier="compact"] .bj-seat-box,
