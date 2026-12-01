@@ -2096,3 +2096,174 @@ body.is-game-fullscreen .endgame-confirm-banner {
   font-size: 0.78rem;
   flex-shrink: 0;
 }
+
+/* ==========================================================================
+   Expandable Room Join URL QR Code Panel & Dialog
+   ========================================================================== */
+.room-qr-panel {
+  margin-top: 4px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: fadeSlideIn 160ms ease-out;
+}
+
+.room-qr-panel.is-dialog {
+  margin-top: 10px;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.room-qr-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.room-qr-mode-switch {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.room-qr-body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.room-qr-frame {
+  flex: 0 0 auto;
+  width: 168px;
+  height: 168px;
+  padding: 6px;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-sm);
+  display: grid;
+  place-items: center;
+}
+
+.room-qr-frame svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.room-qr-meta {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  align-items: flex-start;
+}
+
+.room-qr-heading {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.room-qr-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.room-qr-pwd-note {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.room-qr-url-box {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-page);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+  word-break: break-all;
+  user-select: all;
+}
+
+.room-qr-copy-btn {
+  width: 100%;
+}
+
+/* Compact Sidebar & Dialog Stacked Layout */
+.room-qr-panel.is-compact .room-qr-body,
+.room-qr-panel.is-dialog .room-qr-body {
+  flex-direction: column;
+  text-align: center;
+}
+
+.room-qr-panel.is-compact .room-qr-frame {
+  width: min(192px, 100%);
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.room-qr-panel.is-dialog .room-qr-frame {
+  width: min(230px, 72vw);
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.room-qr-panel.is-compact .room-qr-meta,
+.room-qr-panel.is-dialog .room-qr-meta {
+  width: 100%;
+  align-items: center;
+}
+
+.room-qr-panel.is-compact .room-qr-sub,
+.room-qr-panel.is-dialog .room-qr-sub {
+  justify-content: center;
+}
+
+.room-qr-panel.is-compact .room-qr-url-box,
+.room-qr-panel.is-dialog .room-qr-url-box {
+  text-align: left;
+}
+
+dialog.qr-dialog {
+  width: min(360px, 92vw);
+}
+
+@media (max-width: 520px) {
+  .room-qr-body {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .room-qr-frame {
+    width: min(200px, 70vw);
+    height: auto;
+    aspect-ratio: 1;
+  }
+
+  .room-qr-meta {
+    width: 100%;
+    align-items: center;
+  }
+
+  .room-qr-sub {
+    justify-content: center;
+  }
+
+  .room-qr-url-box {
+    text-align: left;
+  }
+}

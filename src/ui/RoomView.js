@@ -1,9 +1,22 @@
 import { showToast } from './Toast.js';
+import { renderQrSvg } from '../core/qrCode.js';
 import {
   isStandaloneAppMode,
   getViewportMetrics,
   computeFitScale,
 } from '../core/DisplayMode.js';
+
+export function buildRoomInviteUrl({
+  origin = '',
+  pathname = '/',
+  gameId = '',
+  roomCode = '',
+  asSpectator = false,
+} = {}) {
+  const code = String(roomCode || '').trim().toUpperCase();
+  if (!code || !gameId) return '';
+  return `${origin}${pathname}#/game/${encodeURIComponent(gameId)}?room=${encodeURIComponent(code)}${asSpectator ? '&spectate=1' : ''}`;
+}
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -512,6 +525,8 @@ export class RoomView {
     this._fsMenuOpen = false;
     this._fsChatOpen = false;
     this._fsPlayersOpen = false;
+    this._qrExpanded = false;
+    this._qrMode = 'play';
     this._lastLayoutKey = '';
     this._fitRafId = null;
     this._openHelpKey = null;
@@ -590,6 +605,7 @@ export class RoomView {
             </div>
             <div class="fs-menu-popover" id="fs-menu-popover" hidden>
               <button type="button" class="btn btn-sm" data-fs-act="players" id="fs-players-btn">🏆 玩家與排名</button>
+              <button type="button" class="btn btn-sm" data-fs-act="qr" id="fs-qr-btn" style="display:none;">📱 邀請 QR Code</button>
               <button type="button" class="btn btn-sm" data-fs-act="settings" id="fs-menu-settings-btn">⚙️ 外觀與動畫設定</button>
               <button type="button" class="btn btn-sm" data-fs-act="undo" id="fs-undo-btn">↩️ 悔棋</button>
               <button type="button" class="btn btn-sm" data-fs-act="chat" id="fs-chat-btn">💬 聊天室</button>
@@ -644,6 +660,7 @@ export class RoomView {
           </section>
         </aside>
       </div>
+      <dialog class="profile-dialog qr-dialog" id="room-qr-dialog" aria-label="房間加入 QR Code"></dialog>
     `;
 
     this.layoutEl = this.root.querySelector('#room-layout');
@@ -658,6 +675,7 @@ export class RoomView {
     this.fsMenuEl = this.root.querySelector('#fs-menu-popover');
     this.playersPanelEl = this.root.querySelector('#players-panel');
     this.chatPanelEl = this.root.querySelector('#chat-panel');
+    this.qrDialogEl = this.root.querySelector('#room-qr-dialog');
 
     this.root.querySelector('#back-portal-btn').addEventListener('click', () => this.handlers.onBack());
     this.root.querySelector('#fullscreen-game-btn').addEventListener('click', () => this.toggleFullscreen());
@@ -722,6 +740,8 @@ export class RoomView {
         this.exitFullscreen();
       } else if (act === 'settings') {
         this.handlers.onOpenSettings?.();
+      } else if (act === 'qr') {
+        this._openQrDialog();
       } else if (act === 'players') {
         this._fsPlayersOpen = !this._fsPlayersOpen;
         if (this._fsPlayersOpen) {
@@ -779,7 +799,31 @@ export class RoomView {
       const act = btn.dataset.p2pAct;
       if (act === 'copy-play') this._copyInviteUrl(false);
       else if (act === 'copy-spec') this._copyInviteUrl(true);
+      else if (act === 'toggle-qr') this._toggleQrExpanded();
+      else if (act === 'qr-mode-play') this._setQrMode('play');
+      else if (act === 'qr-mode-spectate') this._setQrMode('spectate');
+      else if (act === 'qr-copy') this._copyInviteUrl(this._qrMode === 'spectate');
       else if (act === 'leave') this.handlers.onSwitchLocal?.();
+    });
+
+    this.qrDialogEl?.addEventListener('click', (ev) => {
+      if (ev.target === this.qrDialogEl) {
+        this.qrDialogEl.close();
+        return;
+      }
+      const btn = ev.target.closest('button[data-qr-dialog-act]');
+      if (!btn) return;
+      const act = btn.dataset.qrDialogAct;
+      if (act === 'close') this.qrDialogEl.close();
+      else if (act === 'qr-mode-play') {
+        this._qrMode = 'play';
+        this._renderQrDialogContent();
+      } else if (act === 'qr-mode-spectate') {
+        this._qrMode = 'spectate';
+        this._renderQrDialogContent();
+      } else if (act === 'qr-copy') {
+        this._copyInviteUrl(this._qrMode === 'spectate');
+      }
     });
 
     this.lobbyMount.addEventListener('click', (ev) => this._onLobbyClick(ev));
@@ -1085,6 +1129,14 @@ export class RoomView {
       this._copyInviteUrl(false);
     } else if (act === 'copy-spectate-url') {
       this._copyInviteUrl(true);
+    } else if (act === 'toggle-qr') {
+      this._toggleQrExpanded();
+    } else if (act === 'qr-mode-play') {
+      this._setQrMode('play');
+    } else if (act === 'qr-mode-spectate') {
+      this._setQrMode('spectate');
+    } else if (act === 'qr-copy') {
+      this._copyInviteUrl(this._qrMode === 'spectate');
     } else if (act === 'leave-room') {
       this.handlers.onSwitchLocal?.();
     } else if (act === 'bc-host' || act === 'bc-guest') {
@@ -1132,10 +1184,19 @@ export class RoomView {
     }
   }
 
+  _getInviteUrl(asSpectator = false) {
+    return buildRoomInviteUrl({
+      origin: window.location.origin,
+      pathname: window.location.pathname,
+      gameId: this.gameMeta.id,
+      roomCode: this.connectionInfo.roomCode,
+      asSpectator,
+    });
+  }
+
   async _copyInviteUrl(asSpectator = false) {
-    const code = this.connectionInfo.roomCode;
-    if (!code) return;
-    const url = `${window.location.origin}${window.location.pathname}#/game/${this.gameMeta.id}?room=${code}${asSpectator ? '&spectate=1' : ''}`;
+    const url = this._getInviteUrl(asSpectator);
+    if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
       showToast(asSpectator ? '已複製觀戰邀請連結！' : '已複製參賽邀請連結！', 'ok');
@@ -1144,13 +1205,124 @@ export class RoomView {
     }
   }
 
+  _toggleQrExpanded() {
+    this._qrExpanded = !this._qrExpanded;
+    if (this.lastRenderData) {
+      if (this.lastRenderData.roomPhase === 'lobby') {
+        this._renderLobby(this.lastRenderData);
+      } else {
+        this._renderP2pCompactInfo(this.lastRenderData);
+      }
+    }
+  }
+
+  _setQrMode(mode) {
+    this._qrMode = mode === 'spectate' ? 'spectate' : 'play';
+    if (this.lastRenderData) {
+      if (this.lastRenderData.roomPhase === 'lobby') {
+        this._renderLobby(this.lastRenderData);
+      } else {
+        this._renderP2pCompactInfo(this.lastRenderData);
+      }
+    }
+  }
+
+  _renderQrPanelHtml({ code, roomHasPassword = false, compact = false, inDialog = false }) {
+    if (!code) return '';
+    const asSpectator = this._qrMode === 'spectate';
+    const url = this._getInviteUrl(asSpectator);
+    if (!url) return '';
+    const label = `${this.gameMeta.name} ${asSpectator ? '觀戰' : '參賽'}加入 QR Code`;
+    let svg = '';
+    try {
+      svg = renderQrSvg(url, { label });
+    } catch {
+      return '<div class="muted">網址過長，請改用複製連結分享。</div>';
+    }
+    const actionAttr = inDialog
+      ? 'data-qr-dialog-act'
+      : (compact ? 'data-p2p-act' : 'data-lobby-action');
+
+    return `
+      <div class="room-qr-panel ${compact ? 'is-compact' : ''} ${inDialog ? 'is-dialog' : ''}">
+        <div class="room-qr-top">
+          <div class="segmented room-qr-mode-switch" role="group" aria-label="QR Code 連結類型">
+            <button type="button" class="${!asSpectator ? 'active' : ''}" ${actionAttr}="qr-mode-play">🎮 參賽連結</button>
+            <button type="button" class="${asSpectator ? 'active' : ''}" ${actionAttr}="qr-mode-spectate">👁️ 觀戰連結</button>
+          </div>
+          ${!inDialog ? `<button type="button" class="btn btn-sm room-qr-close-btn" ${actionAttr}="toggle-qr" aria-label="收合 QR Code">✕ 收合</button>` : ''}
+        </div>
+        <div class="room-qr-body">
+          <div class="room-qr-frame">${svg}</div>
+          <div class="room-qr-meta">
+            <div class="room-qr-heading">${asSpectator ? '👁️ 掃描以觀戰加入' : '🎮 掃描直接加入對局'}</div>
+            <div class="room-qr-sub muted">${escapeHtml(this.gameMeta.name)} · 房號 <code class="room-code-chip">${escapeHtml(code)}</code></div>
+            ${roomHasPassword ? '<div class="room-qr-pwd-note">🔒 此房已設密碼，掃碼後請輸入密碼</div>' : ''}
+            <div class="room-qr-url-box" title="${escapeHtml(url)}">${escapeHtml(url)}</div>
+            <button type="button" class="btn btn-primary btn-sm room-qr-copy-btn" ${actionAttr}="qr-copy">
+              📋 ${asSpectator ? '複製觀戰網址' : '複製加入網址'}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  _renderQrDialogContent() {
+    if (!this.qrDialogEl) return;
+    const code = this.connectionInfo.roomCode || '';
+    const roomHasPassword = Boolean(this.lastRenderData?.roomHasPassword);
+    this.qrDialogEl.innerHTML = `
+      <div class="dialog-head">
+        <h3 style="margin:0;">📱 邀請加入 QR Code</h3>
+        <button type="button" class="dialog-close-btn" data-qr-dialog-act="close" aria-label="關閉 QR Code">✕</button>
+      </div>
+      ${this._renderQrPanelHtml({ code, roomHasPassword, inDialog: true })}
+    `;
+  }
+
+  _openQrDialog() {
+    if (!this.qrDialogEl || !this.connectionInfo.roomCode) return;
+    this._renderQrDialogContent();
+    if (!this.qrDialogEl.open) {
+      this.qrDialogEl.showModal?.();
+    }
+  }
+
+  _renderP2pCompactInfo(data) {
+    const code = this.connectionInfo.roomCode || '';
+    const roomHasPassword = Boolean(data?.roomHasPassword);
+    const compact = this.root.querySelector('#p2p-compact-info');
+    if (!compact) return;
+    compact.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:8px;font-size:0.82rem;">
+        ${code ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;"><span>房號：<code class="room-code-chip">${escapeHtml(code)}</code></span>${roomHasPassword ? '<span class="tag">🔒 密碼</span>' : ''}</div>` : ''}
+        <div class="row-inline" style="flex-wrap:wrap;">
+          ${code ? `
+            <button type="button" class="btn btn-sm" data-p2p-act="copy-play" style="flex:1;">📋 連結</button>
+            <button type="button" class="btn btn-sm" data-p2p-act="copy-spec" style="flex:1;">👁️ 觀戰</button>
+            <button type="button" class="btn btn-sm ${this._qrExpanded ? 'btn-primary' : ''}" data-p2p-act="toggle-qr" aria-expanded="${this._qrExpanded}" style="flex:1;">📱 QR</button>
+          ` : ''}
+          <button type="button" class="btn btn-sm btn-danger" data-p2p-act="leave">離開</button>
+        </div>
+        ${code && this._qrExpanded ? this._renderQrPanelHtml({ code, roomHasPassword, compact: true }) : ''}
+      </div>
+    `;
+  }
+
   getBoardMount() {
     return this.boardMount;
   }
 
   updateConnectionState(state, info = {}) {
     this.connectionState = state;
-    this.connectionInfo = { ...this.connectionInfo, ...info };
+    if (info.mode === 'local') {
+      this.connectionInfo = { mode: 'local', role: 'local' };
+      this._qrExpanded = false;
+      if (this.qrDialogEl?.open) this.qrDialogEl.close();
+    } else {
+      this.connectionInfo = { ...this.connectionInfo, ...info };
+    }
     const text = info.mode === 'local' ? '本地遊戲' : (STATE_LABELS[state] || state);
     for (const sel of ['#conn-badge', '#conn-badge-players']) {
       const badge = this.root.querySelector(sel);
@@ -1463,10 +1635,12 @@ export class RoomView {
                 ${code ? `
                   <button type="button" class="btn btn-sm" data-lobby-action="copy-play-url">📋 複製連結</button>
                   <button type="button" class="btn btn-sm" data-lobby-action="copy-spectate-url">👁️ 觀戰連結</button>
+                  <button type="button" class="btn btn-sm ${this._qrExpanded ? 'btn-primary' : ''}" data-lobby-action="toggle-qr" aria-expanded="${this._qrExpanded}">📱 QR Code</button>
                 ` : ''}
                 <button type="button" class="btn btn-sm btn-danger" data-lobby-action="leave-room">🚪 離開房間</button>
               </div>
             </div>
+            ${code && this._qrExpanded ? this._renderQrPanelHtml({ code, roomHasPassword, compact: false }) : ''}
             ${isGuest ? `
               <div class="lobby-role-bar">
                 <span>${isSpectator ? '👁️ 目前身分：觀戰者' : `🎮 座位：${escapeHtml(sideLabels[localSide] || `座位 ${localSide + 1}`)}`}</span>
@@ -1788,10 +1962,12 @@ export class RoomView {
     const fsResign = this.root.querySelector('#fs-resign-btn');
     const fsLobby = this.root.querySelector('#fs-lobby-btn');
     const fsChat = this.root.querySelector('#fs-chat-btn');
+    const fsQr = this.root.querySelector('#fs-qr-btn');
     if (fsUndo) fsUndo.disabled = isLobby || !canUndo || Boolean(pendingProposal) || localSide === -1;
     if (fsResign) fsResign.disabled = isLobby || isEnded || localSide === -1;
     if (fsLobby) fsLobby.style.display = canReturnLobby ? '' : 'none';
     if (fsChat) fsChat.style.display = isLocal ? 'none' : '';
+    if (fsQr) fsQr.style.display = !isLocal && Boolean(this.connectionInfo.roomCode) ? '' : 'none';
 
     if (specBannerSlot) {
       specBannerSlot.innerHTML = !isLobby && localSide === -1
@@ -1879,22 +2055,7 @@ export class RoomView {
     this.layoutEl?.classList.toggle('single-column', !showSidebar);
 
     if (showP2pStatus) {
-      const code = this.connectionInfo.roomCode || '';
-      const compact = this.root.querySelector('#p2p-compact-info');
-      if (compact) {
-        compact.innerHTML = `
-          <div style="display:flex;flex-direction:column;gap:8px;font-size:0.82rem;">
-            ${code ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;"><span>房號：<code class="room-code-chip">${escapeHtml(code)}</code></span>${roomHasPassword ? '<span class="tag">🔒 密碼</span>' : ''}</div>` : ''}
-            <div class="row-inline" style="flex-wrap:wrap;">
-              ${code ? `
-                <button type="button" class="btn btn-sm" data-p2p-act="copy-play" style="flex:1;">📋 連結</button>
-                <button type="button" class="btn btn-sm" data-p2p-act="copy-spec" style="flex:1;">👁️ 觀戰</button>
-              ` : ''}
-              <button type="button" class="btn btn-sm btn-danger" data-p2p-act="leave">離開</button>
-            </div>
-          </div>
-        `;
-      }
+      this._renderP2pCompactInfo(data);
     }
 
     const playersList = this.root.querySelector('#players-list');
@@ -1981,6 +2142,7 @@ export class RoomView {
       window.removeEventListener('resize', this._onViewportResize);
       window.removeEventListener('orientationchange', this._onViewportResize);
     }
+    if (this.qrDialogEl?.open) this.qrDialogEl.close();
     this.exitFullscreen();
     this.root.innerHTML = '';
   }
