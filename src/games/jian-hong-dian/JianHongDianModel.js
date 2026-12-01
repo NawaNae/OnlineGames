@@ -73,6 +73,8 @@ export class JianHongDianModel extends BaseGameModel {
     this.lastFlipped = null;
     this.winner = null;
     this.resignedSides = [];
+    this.actionSeq = 0;
+    this.lastMoves = [];
     this.lastEvent = '新局開始！由玩家 1 先出牌配對撿紅點（A+9、2+8、3+7、4+6、5+5、10/J/Q/K 同點配對）。';
   }
 
@@ -112,6 +114,7 @@ export class JianHongDianModel extends BaseGameModel {
 
     if (matches.length === 0) {
       this.field.push(flipped);
+      this.lastMoves.push({ kind: 'deck_to_field', side, card: { ...flipped } });
       this.lastEvent = `${prefix}翻牌 ${formatCardShort(flipped)} 無配對，放置桌面。`;
       this._advanceTurn();
       return;
@@ -120,6 +123,12 @@ export class JianHongDianModel extends BaseGameModel {
     if (matches.length === 1) {
       const target = matches[0];
       this._capturePair(side, flipped, target);
+      this.lastMoves.push({
+        kind: 'deck_capture',
+        side,
+        card: { ...flipped },
+        targetCard: { ...target },
+      });
       this.lastEvent = `${prefix}翻牌 ${formatCardShort(flipped)} 配對吃進 ${formatCardShort(target)}${formatGain([flipped, target])}`;
       this._advanceTurn();
       return;
@@ -129,6 +138,7 @@ export class JianHongDianModel extends BaseGameModel {
     this.phase = 'choose_deck_match';
     this.pendingCard = flipped;
     this.matchCandidates = matches.map((c) => c.id);
+    this.lastMoves.push({ kind: 'deck_pending', side, card: { ...flipped } });
     this.lastEvent = `${prefix}翻牌 ${formatCardShort(flipped)} 可配對桌面 ${matches.length} 張牌，請選擇吃進哪一張！`;
   }
 
@@ -187,10 +197,13 @@ export class JianHongDianModel extends BaseGameModel {
 
       const [played] = this.hands[side].splice(handIdx, 1);
       this.lastFlipped = null;
+      this.actionSeq += 1;
+      this.lastMoves = [];
       const matches = this.field.filter((c) => canCardsMatch(played, c));
 
       if (matches.length === 0) {
         this.field.push(played);
+        this.lastMoves.push({ kind: 'hand_to_field', side, card: { ...played } });
         this._flipFromDeck(side, `玩家 ${side + 1} 打出 ${formatCardShort(played)} 置於桌面`);
         return { ok: true };
       }
@@ -198,6 +211,12 @@ export class JianHongDianModel extends BaseGameModel {
       if (matches.length === 1) {
         const target = matches[0];
         this._capturePair(side, played, target);
+        this.lastMoves.push({
+          kind: 'hand_capture',
+          side,
+          card: { ...played },
+          targetCard: { ...target },
+        });
         this._flipFromDeck(
           side,
           `玩家 ${side + 1} 打出 ${formatCardShort(played)} 吃進 ${formatCardShort(target)}${formatGain([played, target])}`,
@@ -208,6 +227,7 @@ export class JianHongDianModel extends BaseGameModel {
       this.phase = 'choose_hand_match';
       this.pendingCard = played;
       this.matchCandidates = matches.map((c) => c.id);
+      this.lastMoves.push({ kind: 'hand_pending', side, card: { ...played } });
       this.lastEvent = `玩家 ${side + 1} 打出 ${formatCardShort(played)}，桌面有 ${matches.length} 張可配對，請選擇要吃進的牌！`;
       return { ok: true };
     }
@@ -224,6 +244,13 @@ export class JianHongDianModel extends BaseGameModel {
 
       const wasHandPhase = this.phase === 'choose_hand_match';
       const pending = this.pendingCard;
+      this.actionSeq += 1;
+      this.lastMoves = [{
+        kind: wasHandPhase ? 'hand_capture' : 'deck_capture',
+        side,
+        card: { ...pending },
+        targetCard: { ...target },
+      }];
       this._capturePair(side, pending, target);
       this.pendingCard = null;
       this.matchCandidates = [];
@@ -316,6 +343,12 @@ export class JianHongDianModel extends BaseGameModel {
       turn: this.turn,
       winner: this.winner,
       resignedSides: [...this.resignedSides],
+      actionSeq: this.actionSeq,
+      lastMoves: this.lastMoves.map((m) => ({
+        ...m,
+        card: m.card ? { ...m.card } : null,
+        targetCard: m.targetCard ? { ...m.targetCard } : null,
+      })),
       lastEvent: this.lastEvent,
       turnBannerText,
       turnBannerSub,
@@ -349,6 +382,12 @@ export class JianHongDianModel extends BaseGameModel {
       lastFlipped: this.lastFlipped ? { ...this.lastFlipped } : null,
       winner: this.winner,
       resignedSides: [...this.resignedSides],
+      actionSeq: this.actionSeq,
+      lastMoves: this.lastMoves.map((m) => ({
+        ...m,
+        card: m.card ? { ...m.card } : null,
+        targetCard: m.targetCard ? { ...m.targetCard } : null,
+      })),
       lastEvent: this.lastEvent,
       seed: this.seed,
     };
@@ -370,6 +409,14 @@ export class JianHongDianModel extends BaseGameModel {
     this.lastFlipped = data.lastFlipped ? { ...data.lastFlipped } : null;
     this.winner = data.winner ?? null;
     this.resignedSides = [...(data.resignedSides || [])];
+    this.actionSeq = data.actionSeq ?? 0;
+    this.lastMoves = Array.isArray(data.lastMoves)
+      ? data.lastMoves.map((m) => ({
+          ...m,
+          card: m.card ? { ...m.card } : null,
+          targetCard: m.targetCard ? { ...m.targetCard } : null,
+        }))
+      : [];
     this.lastEvent = data.lastEvent || '';
     this.seed = data.seed ?? 1;
   }

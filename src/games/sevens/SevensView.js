@@ -7,6 +7,7 @@ import {
   renderMiniCardBackFan,
   renderPlayingCard,
 } from '../shared/playingCards.js';
+import { CardFlightManager, captureAnchorRects } from '../shared/cardMotion.js';
 import { SEVENS_SUITS, getPlayableCards } from './SevensModel.js';
 
 function escapeHtml(str) {
@@ -35,6 +36,8 @@ export class SevensView {
     this.lastState = null;
     this.lastCtx = null;
     this.localRevealedTurn = null;
+    this._lastAnimSeq = 0;
+    this._flights = new CardFlightManager();
 
     this.mount.innerHTML = '<div class="pc-table" id="sv-table"></div>';
     this.tableEl = this.mount.querySelector('#sv-table');
@@ -72,13 +75,67 @@ export class SevensView {
   }
 
   render(state, ctx) {
+    const preRects = captureAnchorRects(this.tableEl);
     const prev = this.lastState;
     if (prev && (prev.turn !== state.turn || (state.isFirstMove && !prev.isFirstMove))) {
       this.localRevealedTurn = null;
     }
+    if ((state.actionSeq || 0) === 0 && this._lastAnimSeq > 0) {
+      this._flights.cancel({ notify: true });
+      this._lastAnimSeq = 0;
+    }
     this.lastState = state;
     this.lastCtx = ctx;
     this._renderNow();
+
+    if (ctx.roomPhase !== 'lobby' && (state.actionSeq || 0) > this._lastAnimSeq && state.lastPlayed) {
+      this._lastAnimSeq = state.actionSeq;
+      this._playMoveFlight(state.lastPlayed, preRects);
+    }
+  }
+
+  _playMoveFlight(lp, preRects) {
+    const ctx = this.lastCtx || {};
+    const players = ctx.players || [];
+    const nameOf = (s) => (ctx.getPlayerName ? ctx.getPlayerName(s) : (players[s]?.nickname || `座位 ${s + 1}`));
+    const isSelfOrigin = ctx.localSide === null || ctx.localSide === lp.side;
+    const fromSpec = isSelfOrigin
+      ? [lp.card ? `card:${lp.card.id}` : null, 'hand', `player-${lp.side}`].filter(Boolean)
+      : [`player-${lp.side}`];
+
+    if (lp.action === 'play' && lp.card) {
+      this._flights.play(
+        this.tableEl,
+        [{
+          from: fromSpec,
+          to: [`slot-${lp.card.suit}-${lp.card.rank}`],
+          cardHtml: renderPlayingCard(lp.card, { compact: true }),
+          durationMs: 440,
+          label: `${nameOf(lp.side)} ➜ ${formatCardShort(lp.card)}`,
+        }],
+        {
+          reduced: ctx.motionMode === 'reduced',
+          preRects,
+          onBusyChange: (busy) => ctx.onAnimationStateChange?.(busy),
+        },
+      );
+    } else if (lp.action === 'cover') {
+      this._flights.play(
+        this.tableEl,
+        [{
+          from: fromSpec,
+          to: [`player-${lp.side}`],
+          cardHtml: renderPlayingCard({ hidden: true }, { compact: true }),
+          durationMs: 420,
+          label: `${nameOf(lp.side)} 蓋牌`,
+        }],
+        {
+          reduced: ctx.motionMode === 'reduced',
+          preRects,
+          onBusyChange: (busy) => ctx.onAnimationStateChange?.(busy),
+        },
+      );
+    }
   }
 
   _renderNow() {
@@ -177,7 +234,7 @@ export class SevensView {
 
         const rankLabel = formatRank(rank);
         const slotTitle = `${meta.zh}${rankLabel}${isFilled ? '（已排上）' : (isNext ? '（可接龍）' : '')}`;
-        slotsHtml.push(`<div class="${slotCls}" title="${escapeHtml(slotTitle)}" aria-label="${escapeHtml(slotTitle)}">${rankLabel}</div>`);
+        slotsHtml.push(`<div class="${slotCls}" data-motion-anchor="slot-${suit}-${rank}" title="${escapeHtml(slotTitle)}" aria-label="${escapeHtml(slotTitle)}">${rankLabel}</div>`);
       }
 
       return `
@@ -310,7 +367,7 @@ export class SevensView {
         ${dockHtml}
       </div>
 
-      <div class="hf-zone fixed-hand-dock">
+      <div class="hf-zone fixed-hand-dock" data-motion-anchor="hand">
         <div class="hf-zone-label" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <span>${handLabelLeft}</span>
           ${isLocal && !needPrivacyCover && state.winner === null ? '<button type="button" class="btn btn-sm" data-action="hide-hand">遮蔽手牌</button>' : ''}
@@ -321,6 +378,7 @@ export class SevensView {
   }
 
   destroy() {
+    this._flights.destroy();
     this.mount.innerHTML = '';
   }
 }

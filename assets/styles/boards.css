@@ -3869,3 +3869,102 @@ button.pc-card:disabled {
   .sv-slot { height: 28px; font-size: 0.62rem; }
   .sv-suit-badge { width: 24px; height: 24px; font-size: 0.95rem; }
 }
+
+/* ==========================================================================
+   Shared Card Trajectory Flight Overlay (From -> To Visual Motion)
+   ========================================================================== */
+.card-flight-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.card-flight-token {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  will-change: transform, opacity;
+  filter: drop-shadow(0 12px 22px rgba(15, 23, 42, 0.42));
+}
+
+.card-flight-trail {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.card-flight-trail-svg {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: visible;
+}
+
+.card-flight-trail-path {
+  fill: none;
+  stroke: #f59e0b;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-dasharray: 6 6;
+  opacity: 0.85;
+  filter: drop-shadow(0 1px 4px rgba(15, 23, 42, 0.45));
+}
+
+.card-flight-trail-dot.start {
+  fill: #38bdf8;
+  stroke: #ffffff;
+  stroke-width: 1.6;
+}
+
+.card-flight-trail-dot.end {
+  fill: #f59e0b;
+  stroke: #ffffff;
+  stroke-width: 1.8;
+}
+
+.card-flight-label {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #fef3c7;
+  border: 1px solid rgba(251, 191, 36, 0.72);
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.34);
+}
+
+.cm-source-pulse {
+  animation: cmSourcePulse 420ms ease-out;
+}
+
+.cm-target-pulse {
+  animation: cmTargetPulse 440ms cubic-bezier(0.2, 0.9, 0.25, 1.1);
+}
+
+@keyframes cmSourcePulse {
+  0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.78); }
+  100% { box-shadow: 0 0 0 12px rgba(56, 189, 248, 0); }
+}
+
+@keyframes cmTargetPulse {
+  0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.85); transform: scale(1.03); }
+  100% { box-shadow: 0 0 0 14px rgba(245, 158, 11, 0); transform: scale(1); }
+}
+
+:root[data-motion="reduced"] .cm-source-pulse,
+:root[data-motion="reduced"] .cm-target-pulse {
+  animation: none !important;
+  outline: 2px solid #f59e0b;
+  outline-offset: 2px;
+}

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LastCardModel, canCardJumpIn } from '../../src/games/last-card/LastCardModel.js';
 import { renderLastCardHtml } from '../../src/games/last-card/LastCardView.js';
+import { getGameMeta } from '../../src/games/registry.js';
 
 test('LastCard deals 7 cards per player deterministically and masks opponents in getPublicStateFor', () => {
   const g1 = new LastCardModel({ seed: 100, playerCount: 4, enableSwapTarget: true, enableRotateAll: true });
@@ -170,4 +171,68 @@ test('LastCard renders de-identified geometric cards with LAST branding', () => 
   assert.match(rotHtml, /lc-art-rotate/);
   assert.doesNotMatch(swapHtml, /<ellipse/i);
   assert.doesNotMatch(rotHtml, /<ellipse/i);
+});
+
+test('LastCard supports afterDrawRule option: play_drawn (UNO official) vs end_turn (draw ends turn)', () => {
+  // 1. Default play_drawn: drawing a playable card enters drawn_play and allows playing it immediately
+  const gOfficial = new LastCardModel({ seed: 21, playerCount: 2 });
+  assert.equal(gOfficial.getState().options.afterDrawRule, 'play_drawn');
+  const s1 = gOfficial.serialize();
+  s1.hands = [
+    [{ id: 'b1', color: 'blue', value: '1' }, { id: 'g2', color: 'green', value: '2' }],
+    [{ id: 'y3', color: 'yellow', value: '3' }, { id: 'y4', color: 'yellow', value: '4' }],
+  ];
+  s1.discardPile = [{ id: 'r5', color: 'red', value: '5' }];
+  s1.drawPile = [{ id: 'r8', color: 'red', value: '8' }]; // playable red 8 at top of drawPile
+  s1.activeColor = 'red';
+  s1.turn = 0;
+  s1.phase = 'play';
+  s1.pendingDrawCount = 0;
+  gOfficial.deserialize(s1);
+
+  assert.equal(gOfficial.applyAction({ type: 'draw' }).ok, true);
+  assert.equal(gOfficial.getState().phase, 'drawn_play');
+  assert.equal(gOfficial.getState().turn, 0);
+  assert.equal(gOfficial.getState().drawnCardId, 'r8');
+  assert.equal(gOfficial.applyAction({ type: 'play', cardId: 'r8' }).ok, true);
+  assert.equal(gOfficial.getState().turn, 1);
+  assert.equal(gOfficial.getState().topCard.id, 'r8');
+
+  // 2. end_turn: drawing even a playable card immediately ends turn and moves to next player
+  const gEndTurn = new LastCardModel({ seed: 21, playerCount: 2, afterDrawRule: 'end_turn' });
+  assert.equal(gEndTurn.getState().options.afterDrawRule, 'end_turn');
+  const s2 = gEndTurn.serialize();
+  s2.hands = [
+    [{ id: 'b1', color: 'blue', value: '1' }, { id: 'g2', color: 'green', value: '2' }],
+    [{ id: 'y3', color: 'yellow', value: '3' }, { id: 'y4', color: 'yellow', value: '4' }],
+  ];
+  s2.discardPile = [{ id: 'r5', color: 'red', value: '5' }];
+  s2.drawPile = [{ id: 'r8', color: 'red', value: '8' }];
+  s2.activeColor = 'red';
+  s2.turn = 0;
+  s2.phase = 'play';
+  s2.pendingDrawCount = 0;
+  gEndTurn.deserialize(s2);
+
+  assert.equal(gEndTurn.applyAction({ type: 'draw' }).ok, true);
+  assert.equal(gEndTurn.getState().phase, 'play');
+  assert.equal(gEndTurn.getState().turn, 1);
+  assert.equal(gEndTurn.getState().drawnCardId, null);
+  assert.equal(gEndTurn.getState().hands[0].length, 3);
+  assert.equal(gEndTurn.getState().lastTransition?.kind, 'draw');
+
+  // 3. Serialize / deserialize preserves afterDrawRule
+  const copy = new LastCardModel({ seed: 1 });
+  copy.deserialize(gEndTurn.serialize());
+  assert.equal(copy.getState().options.afterDrawRule, 'end_turn');
+
+  // 4. Registry exposes afterDrawRule segmented setting with both options
+  const meta = getGameMeta('last-card');
+  const ruleOpt = meta.settingsSchema.find((x) => x.key === 'afterDrawRule');
+  assert.ok(ruleOpt);
+  assert.equal(ruleOpt.type, 'segmented');
+  assert.deepEqual(
+    ruleOpt.options.map((o) => o.value),
+    ['play_drawn', 'end_turn'],
+  );
 });

@@ -7,6 +7,10 @@ import {
   formatCardShort,
   renderPlayingCard,
 } from '../../src/games/shared/playingCards.js';
+import {
+  CardFlightManager,
+  computeFlightArcPoints,
+} from '../../src/games/shared/cardMotion.js';
 
 test('createStandardDeck builds 52 unique standard cards and optional jokers', () => {
   const d52 = createStandardDeck();
@@ -35,4 +39,27 @@ test('playingCards formats labels and renders face-up / face-down HTML cleanly',
 
   const backHtml = renderPlayingCard({ hidden: true });
   assert.match(backHtml, /is-back/);
+});
+
+test('cardMotion computes clear arc trajectories and degrades safely without browser DOM', () => {
+  const arc = computeFlightArcPoints(
+    { x: 100, y: 400 },
+    { x: 300, y: 120 },
+    { arcHeight: 32 },
+  );
+  assert.equal(arc.start.x, 100);
+  assert.equal(arc.start.y, 400);
+  assert.equal(arc.end.x, 300);
+  assert.equal(arc.end.y, 120);
+  assert.ok(arc.mid.y < (arc.start.y + arc.end.y) / 2);
+  assert.ok(Math.abs(arc.tiltDeg) <= 14);
+
+  const mgr = new CardFlightManager();
+  const events = [];
+  mgr.play(null, [{ from: 'hand', to: 'table', cardHtml: '<div>card</div>' }], {
+    onBusyChange: (busy) => events.push(busy),
+  });
+  // Without browser DOM, play() finishes cleanly with busy=false and never throws
+  assert.equal(mgr.isBusy(), false);
+  assert.deepEqual(events, [false]);
 });

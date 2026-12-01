@@ -356,3 +356,15 @@ test('Full automated playthroughs for 2, 3, and 4 players finish cleanly conserv
     );
   }
 });
+
+test('JianHongDian records actionSeq and lastMoves for hand play and deck flip animations', () => {
+  const g = new JianHongDianModel({ seed: 33, playerCount: 2 });
+  assert.equal(g.getState().actionSeq, 0);
+  const firstCard = g.getState().hands[0][0];
+  assert.equal(g.applyAction({ type: 'playCard', side: 0, cardId: firstCard.id }).ok, true);
+  const st = g.getState();
+  assert.equal(st.actionSeq, 1);
+  assert.ok(Array.isArray(st.lastMoves) && st.lastMoves.length >= 1);
+  assert.equal(st.lastMoves[0].side, 0);
+  assert.equal(st.lastMoves[0].card.id, firstCard.id);
+});

@@ -5,6 +5,7 @@ import {
   renderMiniCardBackFan,
   renderPlayingCard,
 } from '../shared/playingCards.js';
+import { CardFlightManager, captureAnchorRects } from '../shared/cardMotion.js';
 import {
   canBeatBigTwo,
   evaluateBigTwoHand,
@@ -49,6 +50,8 @@ export class BigTwoView {
     this.selectedIds = new Set();
     this.sortMode = 'rank'; // 'rank' | 'suit'
     this.localRevealedTurn = null;
+    this._lastAnimSeq = 0;
+    this._flights = new CardFlightManager();
 
     this.mount.innerHTML = '<div class="pc-table" id="bt-table"></div>';
     this.tableEl = this.mount.querySelector('#bt-table');
@@ -129,6 +132,7 @@ export class BigTwoView {
     const prevTurn = this.lastState?.turn;
     const prevSeed = this.lastState?.seed;
     const prevWinner = this.lastState?.winner;
+    const preRects = captureAnchorRects(this.tableEl);
 
     if (
       (prevTurn !== undefined && prevTurn !== state.turn)
@@ -139,9 +143,42 @@ export class BigTwoView {
       this.selectedIds.clear();
     }
 
+    if ((state.actionSeq || 0) === 0 && this._lastAnimSeq > 0) {
+      this._flights.cancel({ notify: true });
+      this._lastAnimSeq = 0;
+    }
+
     this.lastState = state;
     this.lastCtx = ctx;
     this._renderNow();
+
+    if (ctx.roomPhase !== 'lobby' && (state.actionSeq || 0) > this._lastAnimSeq && state.lastMove) {
+      this._lastAnimSeq = state.actionSeq;
+      this._playMoveFlight(state.lastMove, preRects);
+    }
+  }
+
+  _playMoveFlight(move, preRects) {
+    const ctx = this.lastCtx;
+    if (!ctx || move.type !== 'play' || !move.cards?.length) return;
+    const players = ctx.players || [];
+    const nameOf = (s) => (ctx.getPlayerName ? ctx.getPlayerName(s) : (players[s]?.nickname || `座位 ${s + 1}`));
+    const isSelfOrigin = ctx.localSide === null || ctx.localSide === move.side;
+    const flights = move.cards.map((card, idx) => ({
+      from: isSelfOrigin
+        ? [`card:${card.id}`, 'hand', `player-${move.side}`]
+        : [`player-${move.side}`],
+      to: ['table'],
+      cardHtml: renderPlayingCard(card, { compact: true }),
+      delayMs: idx * 65,
+      durationMs: 440,
+      label: idx === 0 ? `${nameOf(move.side)} ➜ 桌面` : '',
+    }));
+    this._flights.play(this.tableEl, flights, {
+      reduced: ctx.motionMode === 'reduced',
+      preRects,
+      onBusyChange: (busy) => ctx.onAnimationStateChange?.(busy),
+    });
   }
 
   _renderNow() {
@@ -235,12 +272,12 @@ export class BigTwoView {
           <span class="pc-felt-pill">${escapeHtml(nameOf(state.tablePlay.side))} 打出</span>
           <span class="pc-felt-pill">${escapeHtml(state.tablePlay.combo.label)}</span>
         </div>
-        <div class="pc-cards-row">
+        <div class="pc-cards-row" data-motion-anchor="table">
           ${state.tablePlay.cards.map((card) => renderPlayingCard(card)).join('')}
         </div>
       `
       : `
-        <div class="pc-cards-row" style="min-height:92px;align-items:center;text-align:center;">
+        <div class="pc-cards-row" data-motion-anchor="table" style="min-height:92px;align-items:center;text-align:center;">
           <span class="pc-felt-pill">自由出牌回合 — 可出任意合法牌型${state.mustIncludeStarter ? `（首手須含 ${escapeHtml(starterShort)}）` : ''}</span>
         </div>
       `;
@@ -308,7 +345,7 @@ export class BigTwoView {
         <span class="dock-status-text">${escapeHtml(resolvedLog)}</span>
       </div>
 
-      <div class="hf-zone fixed-hand-dock">
+      <div class="hf-zone fixed-hand-dock" data-motion-anchor="hand">
         <div class="hf-zone-label" style="display:flex;justify-content:space-between;align-items:center;">
           <span>${isSpectator ? '👁️ 觀戰視角' : `${escapeHtml(nameOf(viewerSide))} 的手牌 · ${myHand.length} 張`}</span>
           ${isLocal && !needPrivacyCover && state.winner === null
@@ -321,6 +358,7 @@ export class BigTwoView {
   }
 
   destroy() {
+    this._flights.destroy();
     this.selectedIds.clear();
     this.lastState = null;
     this.lastCtx = null;

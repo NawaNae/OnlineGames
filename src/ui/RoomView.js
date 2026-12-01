@@ -408,6 +408,23 @@ function buildSettlementData(gameId, state, players, sideLabels) {
   };
 }
 
+/**
+ * Pure state resolver for end-of-match settlement presentation:
+ * Even when a game ends, wait for any active final-turn animation to complete
+ * ('resolving'), then keep the final board visible with a non-blocking approval
+ * prompt ('awaiting_approval') until the user explicitly confirms ('modal').
+ */
+export function resolveSettlementDisplayState({
+  isEnded = false,
+  isLobby = false,
+  turnAnimBusy = false,
+  settlementApproved = false,
+} = {}) {
+  if (isLobby || !isEnded) return 'hidden';
+  if (turnAnimBusy) return 'resolving';
+  return settlementApproved ? 'modal' : 'awaiting_approval';
+}
+
 export class RoomView {
   constructor(root, gameMeta, handlers, options = {}) {
     this.root = root;
@@ -427,7 +444,8 @@ export class RoomView {
     this.connectionInfo = {};
     this.lastRenderData = null;
     this._wasEnded = false;
-    this._settlementDismissed = false;
+    this._settlementApproved = false;
+    this._turnAnimBusy = false;
     this._isFullscreen = false;
     this._fsMenuOpen = false;
     this._fsChatOpen = false;
@@ -478,6 +496,7 @@ export class RoomView {
 
           <div id="proposal-slot"></div>
           <div id="spectator-banner-slot"></div>
+          <div id="endgame-confirm-slot"></div>
 
           <!-- Floating HUD shown ONLY in Fullscreen Immersive Mode -->
           <div class="fs-floating-hud" id="fs-floating-hud" hidden>
@@ -545,6 +564,7 @@ export class RoomView {
     this.boardMount = this.root.querySelector('#board-mount');
     this.lobbyMount = this.root.querySelector('#lobby-mount');
     this.settlementEl = this.root.querySelector('#settlement-overlay');
+    this.endgameConfirmSlot = this.root.querySelector('#endgame-confirm-slot');
     this.fsHudEl = this.root.querySelector('#fs-floating-hud');
     this.fsMenuEl = this.root.querySelector('#fs-menu-popover');
     this.chatPanelEl = this.root.querySelector('#chat-panel');
@@ -556,8 +576,18 @@ export class RoomView {
     this.root.querySelector('#resign-game-btn').addEventListener('click', () => this.handlers.onResign?.());
     this.root.querySelector('#reset-game-btn').addEventListener('click', () => this.handlers.onReset());
     this.root.querySelector('#reopen-settlement-btn').addEventListener('click', () => {
-      this._settlementDismissed = false;
+      if (this._turnAnimBusy) return;
+      this._settlementApproved = true;
       if (this.lastRenderData) this._renderSettlement(this.lastRenderData);
+    });
+
+    this.endgameConfirmSlot.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('button[data-endgame-action]');
+      if (!btn) return;
+      if (btn.dataset.endgameAction === 'open-settlement' && !this._turnAnimBusy) {
+        this._settlementApproved = true;
+        if (this.lastRenderData) this._renderSettlement(this.lastRenderData);
+      }
     });
 
     // Fullscreen floating HUD controls
@@ -594,13 +624,15 @@ export class RoomView {
       if (!btn) return;
       const act = btn.dataset.settlementAction;
       if (act === 'replay') {
-        this._settlementDismissed = false;
+        this._settlementApproved = false;
+        this._turnAnimBusy = false;
         this.handlers.onReset?.();
       } else if (act === 'inspect') {
-        this._settlementDismissed = true;
+        this._settlementApproved = false;
         if (this.lastRenderData) this._renderSettlement(this.lastRenderData);
       } else if (act === 'lobby') {
-        this._settlementDismissed = false;
+        this._settlementApproved = false;
+        this._turnAnimBusy = false;
         this.exitFullscreen();
         this.handlers.onReturnLobby?.();
       } else if (act === 'portal') {
@@ -956,29 +988,107 @@ export class RoomView {
     }).join('');
   }
 
+  setTurnAnimationBusy(busy) {
+    const next = Boolean(busy);
+    if (this._turnAnimBusy === next) return;
+    this._turnAnimBusy = next;
+    if (this.lastRenderData) {
+      this._renderSettlement(this.lastRenderData);
+      this._syncEndedBannerText(this.lastRenderData);
+    }
+  }
+
+  _syncEndedBannerText(data) {
+    const { state, players = [], roomPhase = 'playing' } = data;
+    if (roomPhase === 'lobby' || state.winner === null || state.winner === undefined) return;
+    const playerCount = state.playerCount || players.length || 2;
+    const sideLabels = state.sideLabels || this.gameMeta.sideLabels || Array.from({ length: playerCount }, (_, i) => `座位 ${i + 1}`);
+    const nameOf = (side) => players[side]?.nickname || sideLabels[side] || `座位 ${side + 1}`;
+    const turnText = this.root.querySelector('#turn-text');
+    const turnSub = this.root.querySelector('#turn-sub');
+    const fsStatusText = this.root.querySelector('#fs-status-text');
+    if (!turnText || !turnSub) return;
+
+    if (this._turnAnimBusy) {
+      turnText.textContent = '⏳ 最終回合運算與動畫進行中…';
+      turnSub.textContent = '請等待本回合結束後再確認進入結算';
+    } else {
+      turnText.textContent = state.winner === 'draw'
+        ? '🏁 本局和局結束！'
+        : `🏁 最終回合結束 · 🏆 ${nameOf(state.winner)} 獲勝！`;
+      turnSub.textContent = '請確認最終牌面後點擊「進入結算畫面」';
+    }
+    if (fsStatusText) {
+      fsStatusText.textContent = turnText.textContent;
+    }
+  }
+
   _renderSettlement(data) {
     const { state, players = [], roomPhase = 'playing', transportMode, transportRole } = data;
     const isLobby = roomPhase === 'lobby';
     const isEnded = !isLobby && state.winner !== null && state.winner !== undefined;
     const reopenBtn = this.root.querySelector('#reopen-settlement-btn');
 
-    if (!isEnded) {
+    const mode = resolveSettlementDisplayState({
+      isEnded,
+      isLobby,
+      turnAnimBusy: this._turnAnimBusy,
+      settlementApproved: this._settlementApproved,
+    });
+
+    if (mode === 'hidden') {
       this.settlementEl.hidden = true;
       this.settlementEl.innerHTML = '';
+      if (this.endgameConfirmSlot) this.endgameConfirmSlot.innerHTML = '';
       if (reopenBtn) reopenBtn.style.display = 'none';
       return;
     }
 
-    if (this._settlementDismissed) {
+    if (mode === 'resolving') {
       this.settlementEl.hidden = true;
-      if (reopenBtn) reopenBtn.style.display = '';
+      this.settlementEl.innerHTML = '';
+      if (reopenBtn) reopenBtn.style.display = 'none';
+      if (this.endgameConfirmSlot) {
+        this.endgameConfirmSlot.innerHTML = `
+          <div class="endgame-confirm-banner is-resolving" role="status" aria-live="polite">
+            <span class="endgame-confirm-copy">⏳ <strong>最終回合結算中</strong> · 正在完成最後一手牌與回合動畫…</span>
+          </div>
+        `;
+      }
+      return;
+    }
+
+    const playerCount = state.playerCount || players.length || 2;
+    const sideLabels = state.sideLabels || this.gameMeta.sideLabels || Array.from({ length: playerCount }, (_, i) => `座位 ${i + 1}`);
+    const info = buildSettlementData(this.gameMeta.id, state, players, sideLabels);
+
+    if (mode === 'awaiting_approval') {
+      this.settlementEl.hidden = true;
+      if (reopenBtn) {
+        reopenBtn.textContent = '🏆 進入結算畫面';
+        reopenBtn.style.display = '';
+      }
+      if (this.endgameConfirmSlot) {
+        const resultLabel = info.isDraw
+          ? '本局平手和局'
+          : `${info.winnerAvatar} ${info.winnerName} 獲勝！`;
+        this.endgameConfirmSlot.innerHTML = `
+          <div class="endgame-confirm-banner is-ready anim-cutscene-in" role="status" aria-live="polite">
+            <div class="endgame-confirm-copy">
+              <span class="endgame-confirm-badge">🏁 最終回合已結算</span>
+              <span><strong>${escapeHtml(resultLabel)}</strong> <span class="muted">（確認最終盤面後點擊進入結算）</span></span>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" data-endgame-action="open-settlement">
+              ✅ 確認，進入結算畫面
+            </button>
+          </div>
+        `;
+      }
       return;
     }
 
     if (reopenBtn) reopenBtn.style.display = 'none';
-    const playerCount = state.playerCount || players.length || 2;
-    const sideLabels = state.sideLabels || this.gameMeta.sideLabels || Array.from({ length: playerCount }, (_, i) => `座位 ${i + 1}`);
-    const info = buildSettlementData(this.gameMeta.id, state, players, sideLabels);
+    if (this.endgameConfirmSlot) this.endgameConfirmSlot.innerHTML = '';
     const canReturnLobby = transportMode === 'local' || transportRole === 'host';
     const rankIcons = ['🥇', '🥈', '🥉'];
 
@@ -1397,10 +1507,10 @@ export class RoomView {
 
     if (!isEnded || isLobby) {
       this._wasEnded = false;
-      this._settlementDismissed = false;
+      this._settlementApproved = false;
     } else if (!this._wasEnded) {
       this._wasEnded = true;
-      this._settlementDismissed = false;
+      this._settlementApproved = false;
     }
 
     this.lobbyMount.style.display = isLobby ? '' : 'none';
@@ -1474,10 +1584,7 @@ export class RoomView {
         : '所有參賽玩家點擊準備後，由房主開始';
     } else if (isEnded) {
       banner.classList.add('winner');
-      turnText.textContent = state.winner === 'draw'
-        ? '和局！雙方平分秋色'
-        : `🏆 ${nameOf(state.winner)} 獲勝！`;
-      turnSub.textContent = '可點擊「重開」或「查看結算」';
+      this._syncEndedBannerText(data);
     } else if (state.phase === 'setup') {
       turnText.textContent = this.gameMeta.id === 'battleship'
         ? '⚓ 秘密佈艦階段：點擊船艦調整位置或隨機佈艦'

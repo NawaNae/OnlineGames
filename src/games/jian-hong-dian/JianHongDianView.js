@@ -4,6 +4,7 @@ import {
   renderMiniCardBackFan,
   formatCardShort,
 } from '../shared/playingCards.js';
+import { CardFlightManager, captureAnchorRects } from '../shared/cardMotion.js';
 import { canCardsMatch, getCardRedPoints } from './JianHongDianModel.js';
 
 function escapeHtml(str) {
@@ -28,6 +29,8 @@ export class JianHongDianView {
     this.localRevealedTurn = null;
     this.prevTurn = null;
     this.hoveredHandId = null;
+    this._lastAnimSeq = 0;
+    this._flights = new CardFlightManager();
 
     this.tableEl = document.createElement('div');
     this.tableEl.className = 'pc-table jhd-table';
@@ -119,14 +122,150 @@ export class JianHongDianView {
   }
 
   render(state, ctx) {
+    const preRects = captureAnchorRects(this.tableEl);
     if (this.prevTurn !== null && this.prevTurn !== state.turn) {
       this.localRevealedTurn = null;
       this.hoveredHandId = null;
+    }
+    if ((state.actionSeq || 0) === 0 && this._lastAnimSeq > 0) {
+      this._flights.cancel({ notify: true });
+      this._lastAnimSeq = 0;
     }
     this.prevTurn = state.turn;
     this.lastState = state;
     this.lastCtx = ctx;
     this._renderNow();
+
+    if (ctx.roomPhase !== 'lobby' && (state.actionSeq || 0) > this._lastAnimSeq && state.lastMoves?.length) {
+      this._lastAnimSeq = state.actionSeq;
+      this._playMoveFlights(state.lastMoves, preRects);
+    }
+  }
+
+  _playMoveFlights(moves, preRects) {
+    const ctx = this.lastCtx || {};
+    const players = ctx.players || [];
+    const nameOf = (s) => (ctx.getPlayerName ? ctx.getPlayerName(s) : (players[s]?.nickname || `座位 ${s + 1}`));
+    const flights = [];
+    let delay = 0;
+
+    for (const m of moves) {
+      if (!m?.card) continue;
+      const isSelfOrigin = ctx.localSide === null || ctx.localSide === m.side;
+      const handFrom = isSelfOrigin
+        ? [`card:${m.card.id}`, 'hand', `player-${m.side}`]
+        : [`player-${m.side}`];
+      const captureTo = [`capture-${m.side}`, `player-${m.side}`];
+
+      if (m.kind === 'hand_to_field') {
+        flights.push({
+          from: handFrom,
+          to: [`card:${m.card.id}`, 'field'],
+          cardHtml: renderPlayingCard(m.card, { compact: true, badge: redBadge(m.card) }),
+          delayMs: delay,
+          durationMs: 420,
+          label: `${nameOf(m.side)} ➜ 桌面`,
+        });
+        delay += 460;
+      } else if (m.kind === 'hand_pending') {
+        flights.push({
+          from: handFrom,
+          to: ['pending', 'field'],
+          cardHtml: renderPlayingCard(m.card, { compact: true, badge: redBadge(m.card) }),
+          delayMs: delay,
+          durationMs: 400,
+          label: `${nameOf(m.side)} ➜ 選擇配對`,
+        });
+        delay += 420;
+      } else if (m.kind === 'hand_capture') {
+        const fieldSpot = m.targetCard ? [`card:${m.targetCard.id}`, 'field'] : ['field'];
+        flights.push({
+          from: handFrom,
+          to: fieldSpot,
+          cardHtml: renderPlayingCard(m.card, { compact: true, badge: redBadge(m.card) }),
+          delayMs: delay,
+          durationMs: 360,
+          label: `${nameOf(m.side)} 配對`,
+        });
+        delay += 260;
+        flights.push({
+          from: fieldSpot,
+          to: captureTo,
+          cardHtml: renderPlayingCard(m.card, { compact: true, badge: redBadge(m.card) }),
+          delayMs: delay,
+          durationMs: 420,
+          label: `吃進 ➜ ${nameOf(m.side)}`,
+        });
+        if (m.targetCard) {
+          flights.push({
+            from: fieldSpot,
+            to: captureTo,
+            cardHtml: renderPlayingCard(m.targetCard, { compact: true, badge: redBadge(m.targetCard) }),
+            delayMs: delay + 65,
+            durationMs: 420,
+          });
+        }
+        delay += 480;
+      } else if (m.kind === 'deck_to_field') {
+        flights.push({
+          from: ['deck'],
+          to: [`card:${m.card.id}`, 'field'],
+          cardHtml: renderPlayingCard(m.card, { compact: true, badge: redBadge(m.card) }),
+          delayMs: delay,
+          durationMs: 450,
+          flip: true,
+          label: '牌堆翻牌 ➜ 桌面',
+        });
+        delay += 460;
+      } else if (m.kind === 'deck_pending') {
+        flights.push({
+          from: ['deck'],
+          to: ['pending', 'field'],
+          cardHtml: renderPlayingCard(m.card, { compact: true, badge: redBadge(m.card) }),
+          delayMs: delay,
+          durationMs: 440,
+          flip: true,
+          label: '牌堆翻牌 ➜ 選擇配對',
+        });
+        delay += 460;
+      } else if (m.kind === 'deck_capture') {
+        const fieldSpot = m.targetCard ? [`card:${m.targetCard.id}`, 'field'] : ['field'];
+        flights.push({
+          from: ['deck'],
+          to: fieldSpot,
+          cardHtml: renderPlayingCard(m.card, { compact: true, badge: redBadge(m.card) }),
+          delayMs: delay,
+          durationMs: 390,
+          flip: true,
+          label: '牌堆翻牌配對',
+        });
+        delay += 280;
+        flights.push({
+          from: fieldSpot,
+          to: captureTo,
+          cardHtml: renderPlayingCard(m.card, { compact: true, badge: redBadge(m.card) }),
+          delayMs: delay,
+          durationMs: 420,
+          label: `翻牌吃進 ➜ ${nameOf(m.side)}`,
+        });
+        if (m.targetCard) {
+          flights.push({
+            from: fieldSpot,
+            to: captureTo,
+            cardHtml: renderPlayingCard(m.targetCard, { compact: true, badge: redBadge(m.targetCard) }),
+            delayMs: delay + 65,
+            durationMs: 420,
+          });
+        }
+        delay += 480;
+      }
+    }
+
+    this._flights.play(this.tableEl, flights, {
+      reduced: ctx.motionMode === 'reduced',
+      preRects,
+      onBusyChange: (busy) => ctx.onAnimationStateChange?.(busy),
+    });
   }
 
   _renderNow() {
@@ -195,7 +334,7 @@ export class JianHongDianView {
         ? '請點擊下方發光桌面牌進行配對吃進（紅牌得分！）'
         : `等待 ${actorName} 選擇桌面配對牌…`;
       spotlightHtml = `
-        <div class="pc-action-bar" role="status" aria-live="polite" style="margin-bottom:10px;justify-content:center;gap:12px;">
+        <div class="pc-action-bar" data-motion-anchor="pending" role="status" aria-live="polite" style="margin-bottom:10px;justify-content:center;gap:12px;">
           ${renderPlayingCard(state.pendingCard, { compact: true, badge: redBadge(state.pendingCard) })}
           <div style="display:flex;flex-direction:column;gap:4px;">
             <span class="pc-combo-chip valid">${phaseTag} · ${escapeHtml(formatCardShort(state.pendingCard))}</span>
@@ -216,7 +355,7 @@ export class JianHongDianView {
             playable: isCandidate || isHoverMatch,
             dimmed: isChoosePhase && !isCandidate,
             badge: redBadge(card),
-            dataAttr: `data-field-id="${card.id}"${interactive ? ' data-zone="field"' : ''}`,
+            dataAttr: `data-field-id="${card.id}" data-card-id="${card.id}"${interactive ? ' data-zone="field"' : ''}`,
           });
         }).join('')
       : '<span class="muted">桌面目前無牌</span>';
@@ -280,7 +419,7 @@ export class JianHongDianView {
         : '<span class="muted">尚未吃到紅牌</span>';
 
       return `
-        <div class="jhd-capture-box">
+        <div class="jhd-capture-box" data-motion-anchor="capture-${s}">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
             <strong>${escapeHtml(nameOf(s))}</strong>
             <span class="muted">${state.scores[s] || 0} 分 · 共吃 ${capCards.length} 張</span>
@@ -298,11 +437,11 @@ export class JianHongDianView {
           <span class="pc-felt-pill">桌面牌區（${state.field.length} 張）</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             ${lastFlippedPill}
-            <span class="pc-felt-pill">🂠 牌堆剩餘 ${state.deckCount} 張</span>
+            <span class="pc-felt-pill" data-motion-anchor="deck">🂠 牌堆剩餘 ${state.deckCount} 張</span>
           </div>
         </div>
         ${spotlightHtml}
-        <div class="pc-cards-row" aria-label="桌面牌區">
+        <div class="pc-cards-row" data-motion-anchor="field" aria-label="桌面牌區">
           ${fieldCardsHtml}
         </div>
       </div>
@@ -311,7 +450,7 @@ export class JianHongDianView {
         <span class="dock-status-text">${resolvedEvent}</span>
       </div>
 
-      <div class="hf-zone fixed-hand-dock">
+      <div class="hf-zone fixed-hand-dock" data-motion-anchor="hand">
         <div class="hf-zone-label" style="display:flex;justify-content:space-between;align-items:center;">
           <span>${isSpectator ? '👁️ 觀戰視角' : `${escapeHtml(nameOf(viewerSide))} 的手牌 · ${myHand.length} 張`}</span>
           ${isLocal && !needPrivacyCover && state.winner === null
@@ -328,6 +467,7 @@ export class JianHongDianView {
   }
 
   destroy() {
+    this._flights.destroy();
     this.tableEl.removeEventListener('click', this._onClick);
     this.tableEl.removeEventListener('pointerover', this._onPointerOver);
     this.tableEl.removeEventListener('pointerout', this._onPointerOut);

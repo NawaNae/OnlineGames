@@ -5,6 +5,7 @@ import {
   renderMiniCardBackFan,
   renderPlayingCard,
 } from '../shared/playingCards.js';
+import { CardFlightManager, captureAnchorRects } from '../shared/cardMotion.js';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -22,6 +23,8 @@ export class OldMaidView {
     this.lastCtx = null;
     this.localRevealedTurn = null;
     this._lastSeed = null;
+    this._lastAnimSeq = 0;
+    this._flights = new CardFlightManager();
 
     this.mount.innerHTML = `<div class="pc-table" id="om-table"></div>`;
     this.tableEl = this.mount.querySelector('#om-table');
@@ -72,6 +75,7 @@ export class OldMaidView {
   }
 
   render(state, ctx) {
+    const preRects = captureAnchorRects(this.tableEl);
     const prevTurn = this.lastState?.turn;
     if (
       (prevTurn !== undefined && prevTurn !== state.turn)
@@ -79,10 +83,64 @@ export class OldMaidView {
     ) {
       this.localRevealedTurn = null;
     }
+    if ((state.actionSeq || 0) === 0 && this._lastAnimSeq > 0) {
+      this._flights.cancel({ notify: true });
+      this._lastAnimSeq = 0;
+    }
     this._lastSeed = state.seed;
     this.lastState = state;
     this.lastCtx = ctx;
     this._renderNow();
+
+    if (ctx.roomPhase !== 'lobby' && (state.actionSeq || 0) > this._lastAnimSeq && state.lastDraw) {
+      this._lastAnimSeq = state.actionSeq;
+      this._playDrawFlights(state.lastDraw, preRects);
+    }
+  }
+
+  _playDrawFlights(ld, preRects) {
+    const ctx = this.lastCtx || {};
+    const players = ctx.players || [];
+    const nameOf = (s) => (
+      ctx.getPlayerName
+        ? ctx.getPlayerName(s)
+        : (players[s]?.nickname || `座位 ${s + 1}`)
+    );
+    const isDrawerViewer = ctx.localSide === null || ctx.localSide === ld.drawer;
+    const fromSpec = [`draw:${ld.cardIndex ?? 0}`, 'draw-fan', `player-${ld.target}`];
+    const drawerDest = isDrawerViewer ? ['hand', `player-${ld.drawer}`] : [`player-${ld.drawer}`];
+    const drawnCard = ld.paired ? (ld.pairCards?.[0] || { hidden: true }) : (ld.drawnCard || { hidden: true });
+
+    const flights = [
+      {
+        from: fromSpec,
+        to: drawerDest,
+        cardHtml: renderPlayingCard(drawnCard, { compact: true }),
+        delayMs: 0,
+        durationMs: 440,
+        flip: !drawnCard.hidden,
+        label: `${nameOf(ld.target)} ➜ ${nameOf(ld.drawer)}`,
+      },
+    ];
+
+    if (ld.paired && ld.pairCards?.length) {
+      ld.pairCards.forEach((c, idx) => {
+        flights.push({
+          from: drawerDest,
+          to: ['discard', 'felt-head'],
+          cardHtml: renderPlayingCard(c, { compact: true }),
+          delayMs: 360 + idx * 70,
+          durationMs: 420,
+          label: idx === 0 ? '✨ 配對成功 ➜ 棄牌區' : '',
+        });
+      });
+    }
+
+    this._flights.play(this.tableEl, flights, {
+      reduced: ctx.motionMode === 'reduced',
+      preRects,
+      onBusyChange: (busy) => ctx.onAnimationStateChange?.(busy),
+    });
   }
 
   _renderNow() {
@@ -193,7 +251,7 @@ export class OldMaidView {
       targetZoneHtml = `
         <div class="om-target-zone">
           <div class="pc-felt-pill">🎯 ${targetName} 的手牌（${targetCount} 張）· ${promptText}</div>
-          <div class="om-draw-fan" role="group" aria-label="${targetName} 的背面手牌">
+          <div class="om-draw-fan" data-motion-anchor="draw-fan" role="group" aria-label="${targetName} 的背面手牌">
             ${backs.join('') || '<span class="muted">無可抽手牌</span>'}
           </div>
         </div>
@@ -231,7 +289,7 @@ export class OldMaidView {
           .map((c) => renderPlayingCard(c, { mini: true, title: formatCardLabel(c) }))
           .join('');
         lastDrawHtml = `
-          <div class="pc-action-bar">
+          <div class="pc-action-bar" data-motion-anchor="discard">
             <span class="pc-combo-chip valid">✨ 配對成功丟棄！</span>
             <span class="pc-felt-pill">${drawerName} 抽自 ${targetName}</span>
             <div class="pc-cards-row">${pairHtml}</div>
@@ -241,7 +299,7 @@ export class OldMaidView {
         const card = ld.drawnCard || { hidden: true };
         const detail = card.hidden ? '抽了 1 張牌（未配對）' : `抽到 ${escapeHtml(formatCardShort(card))}（未配對）`;
         lastDrawHtml = `
-          <div class="pc-action-bar">
+          <div class="pc-action-bar" data-motion-anchor="discard">
             <span class="pc-felt-pill">🃏 ${drawerName} ← ${targetName}：${detail}</span>
             <div class="pc-cards-row">${renderPlayingCard(card, { mini: true, title: formatCardLabel(card) })}</div>
           </div>
@@ -313,7 +371,7 @@ export class OldMaidView {
       ${renderPlayerHudStrip(hudItems)}
 
       <div class="pc-felt-mat">
-        <div class="pc-felt-head">
+        <div class="pc-felt-head" data-motion-anchor="felt-head">
           <span class="pc-felt-pill">🃏 抽鬼牌 · 已配對丟棄 ${state.discardedPairCount} / 26 對</span>
           <span class="pc-felt-pill">${state.winner === null ? `已脫身 ${state.escapedOrder.length} / ${state.playerCount - 1} 人` : '本局已結算'}</span>
         </div>
@@ -325,7 +383,7 @@ export class OldMaidView {
         <span class="dock-status-text">${resolvedEvent}</span>
       </div>
 
-      <div class="hf-zone fixed-hand-dock">
+      <div class="hf-zone fixed-hand-dock" data-motion-anchor="hand">
         <div class="hf-zone-label" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <span>${handTitle}</span>
           ${handControls ? `<div class="pc-action-bar" style="gap:6px;">${handControls}</div>` : ''}
@@ -336,6 +394,7 @@ export class OldMaidView {
   }
 
   destroy() {
+    this._flights.destroy();
     this.mount.innerHTML = '';
   }
 }

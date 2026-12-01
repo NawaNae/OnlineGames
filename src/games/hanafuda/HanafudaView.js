@@ -5,6 +5,7 @@ import {
   TYPE_LABELS,
 } from './HanafudaModel.js';
 import { renderPlayerHudStrip } from '../../ui/PlayerHud.js';
+import { CardFlightManager } from '../shared/cardMotion.js';
 
 const CARD_BY_ID = new Map(HANAFUDA_DECK.map((c) => [c.id, c]));
 
@@ -160,6 +161,7 @@ export class HanafudaView {
     this._playSteps = [];
     this._playIndex = -1;
     this._playTimer = null;
+    this._flights = new CardFlightManager();
 
     this.mount.innerHTML = `<div class="hf-table" id="hf-table"></div>`;
     this.tableEl = this.mount.querySelector('#hf-table');
@@ -168,21 +170,96 @@ export class HanafudaView {
     this.tableEl.addEventListener('mouseout', (ev) => this._onHover(ev, false));
   }
 
-  _clearPlayback() {
+  _clearPlayback({ notify = true } = {}) {
     if (this._playTimer) {
       clearTimeout(this._playTimer);
       this._playTimer = null;
     }
+    this._flights.cancel({ notify: false });
+    const wasPlaying = this._playIndex >= 0;
     this._playSteps = [];
     this._playIndex = -1;
+    if (notify && wasPlaying) {
+      this.lastCtx?.onAnimationStateChange?.(false);
+    }
   }
 
   _startPlayback(steps) {
-    this._clearPlayback();
+    this._clearPlayback({ notify: false });
     if (!steps.length) return;
     this._playSteps = steps;
     this._playIndex = 0;
+    this.lastCtx?.onAnimationStateChange?.(true);
     this._scheduleNext();
+  }
+
+  _playStepFlight(step, nameOf) {
+    if (!step || !step.card) return;
+    const ctx = this.lastCtx || {};
+    const isLocal = ctx.localSide === null;
+    const viewerSide = ctx.localSide === -1 ? -1 : (isLocal ? (this.lastState?.turn ?? 0) : ctx.localSide);
+    const actor = step.actor ?? 0;
+    const actorAnchor = actor === viewerSide ? ['hand', `player-${actor}`] : [`player-${actor}`];
+    const isDeck = step.kind.startsWith('deck_flip');
+    const flights = [];
+
+    if (step.kind === 'hand_place') {
+      flights.push({
+        from: actorAnchor,
+        to: ['field'],
+        cardHtml: renderCardHtml(step.card, { compact: true }),
+        durationMs: 420,
+        label: `${nameOf(actor)} ➜ 場牌區`,
+      });
+    } else if (step.kind === 'hand_match') {
+      flights.push({
+        from: actorAnchor,
+        to: ['field'],
+        cardHtml: renderCardHtml(step.card, { compact: true }),
+        durationMs: 340,
+        label: `${nameOf(actor)} 配對`,
+      });
+      flights.push({
+        from: ['field'],
+        to: [`player-${actor}`],
+        cardHtml: renderCardHtml(step.card, { compact: true }),
+        delayMs: 280,
+        durationMs: 400,
+        label: `收牌 ➜ ${nameOf(actor)}`,
+      });
+    } else if (isDeck && step.kind === 'deck_flip_place') {
+      flights.push({
+        from: ['deck'],
+        to: ['field'],
+        cardHtml: renderCardHtml(step.card, { compact: true }),
+        durationMs: 440,
+        flip: true,
+        label: '牌山翻牌 ➜ 場牌區',
+      });
+    } else if (isDeck && step.kind === 'deck_flip_match') {
+      flights.push({
+        from: ['deck'],
+        to: ['field'],
+        cardHtml: renderCardHtml(step.card, { compact: true }),
+        durationMs: 360,
+        flip: true,
+        label: '牌山翻牌配對',
+      });
+      flights.push({
+        from: ['field'],
+        to: [`player-${actor}`],
+        cardHtml: renderCardHtml(step.card, { compact: true }),
+        delayMs: 300,
+        durationMs: 400,
+        label: `收牌 ➜ ${nameOf(actor)}`,
+      });
+    }
+
+    if (flights.length > 0) {
+      this._flights.play(this.tableEl, flights, {
+        reduced: ctx.motionMode === 'reduced',
+      });
+    }
   }
 
   _scheduleNext() {
@@ -478,12 +555,12 @@ export class HanafudaView {
       <div class="hf-field-mat">
         <div class="hf-field-head">
           <div class="hf-zone-label" style="color:rgba(255,248,232,0.9);margin:0;">場牌區（${displayField.length} 張 · 同月份配對收牌）</div>
-          <div class="hf-deck-badge ${activeStep?.kind?.startsWith('deck_flip') ? 'is-flipping' : ''}">
+          <div class="hf-deck-badge ${activeStep?.kind?.startsWith('deck_flip') ? 'is-flipping' : ''}" data-motion-anchor="deck">
             <span class="hf-deck-mini-back">🎴</span>
             <span>牌山 ${state.deckCount} 張</span>
           </div>
         </div>
-        <div class="hf-row field-row">
+        <div class="hf-row field-row" data-motion-anchor="field">
           ${displayField.map((c) => {
             const isMatch = (matchMonth !== null && c.month === matchMonth) || activeMatchedIds.has(c.id);
             const isNewlyAdded = activeStep && (activeStep.kind === 'hand_place' || activeStep.kind === 'deck_flip_place') && activeStep.card?.id === c.id;
@@ -503,7 +580,7 @@ export class HanafudaView {
         ${dockContent}
       </div>
 
-      <div class="hf-zone fixed-hand-dock">
+      <div class="hf-zone fixed-hand-dock" data-motion-anchor="hand">
         <div class="hf-zone-label">${nameOf(viewerSide)} 的手牌（${myHand.length} 張）${canAct && state.phase === 'play_hand' ? ' — 滑鼠移上可預覽同月場牌，點擊出牌' : ''}</div>
         <div class="hf-row">
           ${myHand.map((c) => {
@@ -525,10 +602,15 @@ export class HanafudaView {
 
       ${this.showYakuGuide ? renderYakuReferencePanel(state.captured[viewerSide] || []) : ''}
     `;
+
+    if (isPlayingAnim && activeStep) {
+      this._playStepFlight(activeStep, nameOf);
+    }
   }
 
   destroy() {
-    this._clearPlayback();
+    this._clearPlayback({ notify: false });
+    this._flights.destroy();
     this.mount.innerHTML = '';
   }
 }

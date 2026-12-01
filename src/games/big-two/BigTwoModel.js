@@ -206,6 +206,8 @@ export class BigTwoModel extends BaseGameModel {
     this.passedSides = [];
     this.winner = null;
     this.resignedSides = [];
+    this.actionSeq = 0;
+    this.lastMove = null;
     this.lastEvent = `發牌完成！持有 ${formatCardShort(starterCard)} 的玩家 ${starterSide + 1} 先出（首手必須包含 ${formatCardShort(starterCard)}）`;
   }
 
@@ -310,6 +312,13 @@ export class BigTwoModel extends BaseGameModel {
     this.tablePlay = { side, cards: displayCards, combo };
     this.passedSides = [];
     this.mustIncludeStarter = false;
+    this.actionSeq += 1;
+    this.lastMove = {
+      seq: this.actionSeq,
+      type: 'play',
+      side,
+      cards: cloneCards(displayCards),
+    };
 
     const cardsText = displayCards.map((c) => formatCardShort(c)).join(' ');
     if (this.hands[side].length === 0) {
@@ -338,6 +347,8 @@ export class BigTwoModel extends BaseGameModel {
     if (!this.passedSides.includes(side)) {
       this.passedSides.push(side);
     }
+    this.actionSeq += 1;
+    this.lastMove = { seq: this.actionSeq, type: 'pass', side, cards: [] };
 
     const active = this._getActiveSides();
     const unpassed = active.filter((s) => !this.passedSides.includes(s));
@@ -479,6 +490,10 @@ export class BigTwoModel extends BaseGameModel {
       playerCount: this.playerCount,
       sideLabels,
       resignedSides: [...this.resignedSides],
+      actionSeq: this.actionSeq,
+      lastMove: this.lastMove
+        ? { ...this.lastMove, cards: cloneCards(this.lastMove.cards || []) }
+        : null,
       lastEvent: this.lastEvent,
       turnBannerText,
       turnBannerSub,
@@ -515,6 +530,10 @@ export class BigTwoModel extends BaseGameModel {
       turn: this.turn,
       winner: this.winner,
       resignedSides: [...this.resignedSides],
+      actionSeq: this.actionSeq,
+      lastMove: this.lastMove
+        ? { ...this.lastMove, cards: cloneCards(this.lastMove.cards || []) }
+        : null,
       lastEvent: this.lastEvent,
     };
   }
@@ -541,6 +560,10 @@ export class BigTwoModel extends BaseGameModel {
     this.turn = Number.isInteger(data.turn) ? data.turn : 0;
     this.winner = data.winner ?? null;
     this.resignedSides = Array.isArray(data.resignedSides) ? [...data.resignedSides] : [];
+    this.actionSeq = data.actionSeq ?? 0;
+    this.lastMove = data.lastMove
+      ? { ...data.lastMove, cards: cloneCards(data.lastMove.cards || []) }
+      : null;
     this.lastEvent = String(data.lastEvent ?? '');
   }
 }

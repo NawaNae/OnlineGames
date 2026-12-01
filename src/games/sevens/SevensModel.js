@@ -83,6 +83,7 @@ export class SevensModel extends BaseGameModel {
     this.penalties = Array(this.playerCount).fill(0);
     this.isFirstMove = true;
     this.lastPlayed = null;
+    this.actionSeq = 0;
     this.turn = starter;
     this.winner = null;
     this.resignedSides = [];
@@ -198,6 +199,7 @@ export class SevensModel extends BaseGameModel {
       }
 
       this.isFirstMove = false;
+      this.actionSeq += 1;
       this.lastPlayed = { side: actor, card: { ...card }, action: 'play' };
       this.lastEvent = `玩家 ${actor + 1} 打出「${formatCardLabel(card)}」。`;
       this._checkEndOrAdvanceTurn(actor);
@@ -213,6 +215,7 @@ export class SevensModel extends BaseGameModel {
       hand.splice(cardIdx, 1);
       this.covered[actor].push({ ...card });
       this.penalties[actor] += card.rank;
+      this.actionSeq += 1;
       this.lastPlayed = { side: actor, card: null, action: 'cover' };
       this.lastEvent = `玩家 ${actor + 1} 無牌可出，蓋了一張牌。`;
       this._checkEndOrAdvanceTurn(actor);
@@ -293,6 +296,7 @@ export class SevensModel extends BaseGameModel {
       turn: this.turn,
       winner: this.winner,
       resignedSides: [...this.resignedSides],
+      actionSeq: this.actionSeq,
       lastEvent: this.lastEvent,
       turnBannerText,
       turnBannerSub,
@@ -333,6 +337,7 @@ export class SevensModel extends BaseGameModel {
       turn: this.turn,
       winner: this.winner,
       resignedSides: [...this.resignedSides],
+      actionSeq: this.actionSeq,
       lastEvent: this.lastEvent,
       seed: this.seed,
     };
@@ -355,6 +360,7 @@ export class SevensModel extends BaseGameModel {
     this.turn = data.turn ?? 0;
     this.winner = data.winner ?? null;
     this.resignedSides = [...(data.resignedSides || [])];
+    this.actionSeq = data.actionSeq ?? 0;
     this.lastEvent = data.lastEvent || '';
     this.seed = data.seed ?? 1;
   }

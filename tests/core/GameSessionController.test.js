@@ -4,6 +4,7 @@ import { BaseGameModel } from '../../src/core/BaseGameModel.js';
 import { GameSessionController } from '../../src/core/GameSessionController.js';
 import { LocalTransport } from '../../src/core/network/LocalTransport.js';
 import { MESSAGE_TYPES, createMessage } from '../../src/core/network/Protocol.js';
+import { resolveSettlementDisplayState } from '../../src/ui/RoomView.js';
 
 class CounterGameModel extends BaseGameModel {
   constructor() {
@@ -514,4 +515,50 @@ test('GameSessionController enforces optional room password on guest join', () =
   assert.equal(okCtrl.getLocalSide(), 1);
   assert.equal(okCtrl.setReady(true).ok, true);
   assert.equal(hostCtrl.canStartMatch().ok, true);
+});
+
+test('GameSessionController forwards animation state changes to roomView and resets on replay', () => {
+  const busyEvents = [];
+  let lastCtx = null;
+  const view = {
+    render(state, ctx) { lastCtx = ctx; },
+    destroy() {},
+  };
+  const roomView = {
+    renderState() {},
+    setTurnAnimationBusy(busy) { busyEvents.push(Boolean(busy)); },
+  };
+  const ctrl = new GameSessionController({
+    model: new CounterGameModel(),
+    gameView: view,
+    roomView,
+    profile: { id: 'P1', nickname: '阿明', avatar: '🦊' },
+    transport: new LocalTransport(),
+  });
+
+  assert.equal(typeof lastCtx?.onAnimationStateChange, 'function');
+  lastCtx.onAnimationStateChange(true);
+  lastCtx.onAnimationStateChange(false);
+  ctrl.resetGame();
+  assert.deepEqual(busyEvents, [true, false, false]);
+});
+
+test('resolveSettlementDisplayState waits for final turn animation and explicit player approval before showing settlement modal', () => {
+  // Active game -> hidden
+  assert.equal(resolveSettlementDisplayState({ isEnded: false, isLobby: false, turnAnimBusy: false, settlementApproved: false }), 'hidden');
+
+  // Game just ended while final turn animation is still running -> wait for turn to finish
+  assert.equal(resolveSettlementDisplayState({ isEnded: true, isLobby: false, turnAnimBusy: true, settlementApproved: false }), 'resolving');
+
+  // Final turn finished, player has NOT agreed yet -> show non-blocking confirmation prompt (NOT modal!)
+  assert.equal(resolveSettlementDisplayState({ isEnded: true, isLobby: false, turnAnimBusy: false, settlementApproved: false }), 'awaiting_approval');
+
+  // Even if approved somehow while resolving, still finish turn animation first
+  assert.equal(resolveSettlementDisplayState({ isEnded: true, isLobby: false, turnAnimBusy: true, settlementApproved: true }), 'resolving');
+
+  // Final turn finished AND player clicked to agree -> open full settlement modal
+  assert.equal(resolveSettlementDisplayState({ isEnded: true, isLobby: false, turnAnimBusy: false, settlementApproved: true }), 'modal');
+
+  // Back in lobby -> hidden
+  assert.equal(resolveSettlementDisplayState({ isEnded: true, isLobby: true, turnAnimBusy: false, settlementApproved: true }), 'hidden');
 });

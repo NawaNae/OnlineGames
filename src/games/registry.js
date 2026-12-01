@@ -254,6 +254,16 @@ export const GAME_REGISTRY = [
         options: [2, 3, 4, 5, 6].map((n) => ({ value: n, label: `${n} 人` })),
       },
       {
+        key: 'afterDrawRule',
+        label: '抽牌後規則',
+        type: 'segmented',
+        options: [
+          { value: 'play_drawn', label: '抽到可立即出' },
+          { value: 'end_turn', label: '抽牌即換下一位' },
+        ],
+        description: '「抽到可立即出」（官方 UNO 規則）：抽 1 張牌後若該張牌符合牌面，可選擇立刻打出或保留跳過；「抽牌即換下一位」（常見民間玩法）：抽 1 張牌後直接結束本回合。',
+      },
+      {
         key: 'allowDrawStacking',
         label: '允許 +2 與 +4 互疊罰抽',
         type: 'toggle',

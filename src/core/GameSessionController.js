@@ -350,6 +350,7 @@ export class GameSessionController {
     const seed = Math.floor(Math.random() * 2147483647);
     this._history = [];
     this._pendingProposal = null;
+    this.roomView?.setTurnAnimationBusy?.(false);
     this.model.reset({ ...this.roomOptions, seed });
     this._initSeats();
 
@@ -440,6 +441,7 @@ export class GameSessionController {
     this._history = [];
     this._pendingProposal = null;
     this.settingsNotice = null;
+    this.roomView?.setTurnAnimationBusy?.(false);
     this.model.reset({ ...mergedOptions, seed });
     this.roomPhase = 'playing';
     this._initSeats();
@@ -463,6 +465,7 @@ export class GameSessionController {
     this.roomPhase = 'lobby';
     this._pendingProposal = null;
     this.settingsNotice = null;
+    this.roomView?.setTurnAnimationBusy?.(false);
     for (let i = 1; i < this.seats.length; i += 1) {
       if (this.seats[i]) this.seats[i].ready = false;
     }
@@ -623,6 +626,7 @@ export class GameSessionController {
     const nextOptions = { ...merged, seed };
     this._history = [];
     this._pendingProposal = null;
+    this.roomView?.setTurnAnimationBusy?.(false);
     this.model.reset(nextOptions);
     this._initSeats();
     if (this.transport && this.transport.role !== 'local') {
@@ -1025,6 +1029,7 @@ export class GameSessionController {
       dispatch: (action) => this.dispatchAction(action),
       getLegalMoves: (from) => this.model.getLegalMoves(from, localSide),
       requestFinishScore: () => this.requestFinishScore(),
+      onAnimationStateChange: (busy) => this.roomView?.setTurnAnimationBusy?.(Boolean(busy)),
     });
     this.renderRoom();
   }

@@ -1,5 +1,6 @@
 import { renderPlayerHudStrip } from '../../ui/PlayerHud.js';
 import { renderPlayingCard } from '../shared/playingCards.js';
+import { CardFlightManager, captureAnchorRects } from '../shared/cardMotion.js';
 import { INITIAL_CHIPS, evaluateBlackjackHand } from './BlackjackModel.js';
 
 function escapeHtml(str) {
@@ -71,6 +72,8 @@ export class BlackjackView {
     this.hooks = hooks;
     this.lastState = null;
     this.lastCtx = null;
+    this._lastAnimSeq = 0;
+    this._flights = new CardFlightManager();
 
     this.mount.innerHTML = '<div class="pc-table" id="bj-table"></div>';
     this.tableEl = this.mount.querySelector('#bj-table');
@@ -123,6 +126,11 @@ export class BlackjackView {
   }
 
   render(state, ctx = {}) {
+    const preRects = captureAnchorRects(this.tableEl);
+    if ((state.actionSeq || 0) === 0 && this._lastAnimSeq > 0) {
+      this._flights.cancel({ notify: true });
+      this._lastAnimSeq = 0;
+    }
     this.lastState = state;
     this.lastCtx = ctx;
 
@@ -241,7 +249,7 @@ export class BlackjackView {
       }
 
       return `
-        <div class="${boxCls}">
+        <div class="${boxCls}" data-motion-anchor="seat-${s}">
           <div class="bj-seat-head">
             <span>${escapeHtml(nameOf(s))}${localSide === s ? '（你）' : ''}</span>
             <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end;">
@@ -342,11 +350,11 @@ export class BlackjackView {
           <span>🂡 21 點牌桌 · 第 ${state.round}/${state.totalRounds} 局</span>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             ${state.options?.enableFiveCardCharlie ? '<span class="pc-felt-pill">★ 過五關啟用</span>' : ''}
-            <span class="pc-felt-pill">牌靴剩餘 ${state.shoeRemaining ?? 0} 張</span>
+            <span class="pc-felt-pill" data-motion-anchor="deck">🂠 牌靴剩餘 ${state.shoeRemaining ?? 0} 張</span>
           </div>
         </div>
 
-        <div class="bj-dealer-zone">
+        <div class="bj-dealer-zone" data-motion-anchor="dealer">
           <div class="pc-felt-head" style="width:100%;">
             <span>🎩 莊家（未滿 17 點必須補牌）</span>
             <span class="pc-felt-pill">${escapeHtml(dealerScorePill)}</span>
@@ -366,9 +374,76 @@ export class BlackjackView {
         ${controlsHtml}
       </div>
     `;
+
+    if (ctx.roomPhase !== 'lobby' && (state.actionSeq || 0) > this._lastAnimSeq && state.lastMoves?.length) {
+      this._lastAnimSeq = state.actionSeq;
+      this._playMoveFlights(state.lastMoves, nameOf, preRects);
+    }
+  }
+
+  _playMoveFlights(moves, nameOf, preRects) {
+    const ctx = this.lastCtx || {};
+    const flights = [];
+    let delay = 0;
+    for (let i = 0; i < moves.length; i += 1) {
+      const m = moves[i];
+      if (!m?.card) continue;
+      if (m.kind === 'deal') {
+        const isDealer = m.to === 'dealer';
+        flights.push({
+          from: ['deck'],
+          to: isDealer ? ['dealer'] : [`seat-${m.side}`, `player-${m.side}`],
+          cardHtml: renderPlayingCard(m.card, { compact: true }),
+          delayMs: delay,
+          durationMs: 390,
+          flip: !m.card.hidden,
+          label: i === 0 ? '牌靴發牌 ➜ 牌桌' : '',
+        });
+        delay += 110;
+      } else if (m.kind === 'hit' || m.kind === 'double') {
+        flights.push({
+          from: ['deck'],
+          to: [`seat-${m.side}`, `player-${m.side}`],
+          cardHtml: renderPlayingCard(m.card, { compact: true }),
+          delayMs: delay,
+          durationMs: 440,
+          flip: true,
+          label: `牌靴 ➜ ${nameOf(m.side)}${m.kind === 'double' ? '（加倍）' : '（要牌）'}`,
+        });
+        delay += 260;
+      } else if (m.kind === 'dealer_reveal') {
+        flights.push({
+          from: ['dealer'],
+          to: ['dealer'],
+          cardHtml: renderPlayingCard(m.card, { compact: true }),
+          delayMs: delay,
+          durationMs: 380,
+          flip: true,
+          label: '莊家翻開暗牌',
+        });
+        delay += 280;
+      } else if (m.kind === 'dealer_draw') {
+        flights.push({
+          from: ['deck'],
+          to: ['dealer'],
+          cardHtml: renderPlayingCard(m.card, { compact: true }),
+          delayMs: delay,
+          durationMs: 440,
+          flip: true,
+          label: '牌靴 ➜ 莊家補牌',
+        });
+        delay += 260;
+      }
+    }
+    this._flights.play(this.tableEl, flights, {
+      reduced: ctx.motionMode === 'reduced',
+      preRects,
+      onBusyChange: (busy) => ctx.onAnimationStateChange?.(busy),
+    });
   }
 
   destroy() {
+    this._flights.destroy();
     this.mount.innerHTML = '';
   }
 }

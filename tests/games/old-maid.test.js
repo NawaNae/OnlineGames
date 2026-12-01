@@ -357,3 +357,13 @@ test('createGame factory instantiates model and view with minimal mount stub', (
   game.view.destroy();
   assert.equal(fakeMount.innerHTML, '');
 });
+
+test('OldMaid tracks actionSeq and cardIndex on draw for directional card flight', () => {
+  const g = new OldMaidModel({ seed: 42, playerCount: 2 });
+  assert.equal(g.getState().actionSeq, 0);
+  const actor = g.getState().turn;
+  assert.equal(g.applyAction({ type: 'draw', side: actor, cardIndex: 0 }).ok, true);
+  const st = g.getState();
+  assert.equal(st.actionSeq, 1);
+  assert.equal(st.lastDraw.cardIndex, 0);
+});

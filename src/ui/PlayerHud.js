@@ -15,7 +15,7 @@ function escapeHtml(str) {
 export function renderPlayerHudStrip(items = []) {
   return `
     <div class="player-hud-strip" role="list" aria-label="玩家計分列">
-      ${items.map((item) => {
+      ${items.map((item, idx) => {
         const cls = [
           'player-hud-card',
           item.active ? 'is-active' : '',
@@ -25,6 +25,7 @@ export function renderPlayerHudStrip(items = []) {
           item.pulse ? 'is-pulse' : '',
           item.explode ? 'is-explode' : '',
         ].filter(Boolean).join(' ');
+        const anchor = item.anchorId || `player-${Number.isInteger(item.side) ? item.side : idx}`;
 
         const scoreTone = item.scoreTone ? `tone-${item.scoreTone}` : '';
         const deltaHtml = item.deltaText
@@ -54,7 +55,7 @@ export function renderPlayerHudStrip(items = []) {
         const extraHtml = item.extraHtml || '';
 
         return `
-          <div class="${cls}" role="listitem">
+          <div class="${cls}" role="listitem" data-motion-anchor="${escapeHtml(anchor)}">
             ${deltaHtml}
             ${item.scoreText !== undefined && item.scoreText !== null && item.scoreText !== ''
               ? `<span class="hud-score-corner ${scoreTone}" title="${escapeHtml(item.scoreTitle || '目前分數')}">${escapeHtml(item.scoreText)}</span>`

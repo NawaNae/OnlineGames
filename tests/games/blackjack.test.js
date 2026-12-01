@@ -603,3 +603,19 @@ test('createGame wires BlackjackModel (2P default) and BlackjackView rendering r
   view.destroy();
   assert.equal(mount.innerHTML, '');
 });
+
+test('Blackjack records actionSeq and lastMoves while masking dealer hole card in getPublicStateFor', () => {
+  const g = new BlackjackModel({ seed: 55, playerCount: 2 });
+  assert.equal(g.getState().actionSeq, 0);
+  g.applyAction({ type: 'bet', side: 0, amount: 100 });
+  g.applyAction({ type: 'bet', side: 1, amount: 100 });
+
+  const pub = g.getPublicStateFor(0);
+  assert.ok(pub.actionSeq >= 1);
+  assert.ok(Array.isArray(pub.lastMoves) && pub.lastMoves.length >= 6);
+  if (pub.dealerHoleHidden) {
+    const holeMove = pub.lastMoves.find((m) => m.hiddenForHole);
+    assert.ok(holeMove);
+    assert.equal(holeMove.card.hidden, true);
+  }
+});

@@ -422,3 +422,12 @@ test('Sevens index.js & SevensView render board, real names, and cover mode clea
   assert.equal(fakeMount.innerHTML, '');
 });
 
+test('Sevens increments actionSeq on play and cover for card flight animations', () => {
+  const g = new SevensModel({ seed: 88, playerCount: 2 });
+  assert.equal(g.getState().actionSeq, 0);
+  const starter = g.getState().turn;
+  assert.equal(g.applyAction({ type: 'play', side: starter, cardId: 'spades-7' }).ok, true);
+  assert.equal(g.getState().actionSeq, 1);
+  assert.equal(g.getState().lastPlayed.card.id, 'spades-7');
+});
+

@@ -6,6 +6,7 @@ import {
   formatLastCard,
   isCardPlayable,
 } from './LastCardModel.js';
+import { CardFlightManager, captureAnchorRects } from '../shared/cardMotion.js';
 
 const LC_CARD_SUBLABELS = Object.freeze({
   skip: '跳過',
@@ -192,6 +193,7 @@ export class LastCardView {
     this.lastPlayedSeq = 0;
     this.activeCutscene = null;
     this._cutsceneTimer = null;
+    this._flights = new CardFlightManager();
 
     this.mount.innerHTML = `<div class="lc-table" id="lc-table"></div>`;
     this.tableEl = this.mount.querySelector('#lc-table');
@@ -351,24 +353,128 @@ export class LastCardView {
   }
 
   render(state, ctx) {
+    const preRects = captureAnchorRects(this.tableEl);
     const prevTurn = this.lastState?.turn;
     if (prevTurn !== undefined && prevTurn !== state.turn) {
       this.localRevealedTurn = null;
     }
     if (state.actionSeq === 0 && this.lastPlayedSeq > 0) {
       this._clearCutscene();
+      this._flights.cancel({ notify: true });
       this.lastPlayedSeq = 0;
     }
 
     this.lastState = state;
     this.lastCtx = ctx;
 
+    let newTransition = null;
     if (ctx.roomPhase !== 'lobby' && state.actionSeq > this.lastPlayedSeq && state.lastTransition) {
       this.lastPlayedSeq = state.actionSeq;
-      this._triggerCutscene(state.lastTransition);
+      newTransition = state.lastTransition;
+      this._triggerCutscene(newTransition);
     }
 
     this._renderNow();
+
+    if (newTransition) {
+      this._playTransitionFlights(newTransition, state, preRects);
+    }
+  }
+
+  _playTransitionFlights(tr, state, preRects) {
+    const ctx = this.lastCtx || {};
+    const players = ctx.players || [];
+    const nameOf = (s) => (ctx.getPlayerName ? ctx.getPlayerName(s) : (players[s]?.nickname || `座位 ${s + 1}`));
+    const backHtml = renderLastCardHtml({ hidden: true }, { compact: true });
+    const flights = [];
+    const isSelf = (side) => ctx.localSide === null || ctx.localSide === side;
+    const seatOf = (side, preferHand = true) => (
+      preferHand && isSelf(side) ? ['hand', `player-${side}`] : [`player-${side}`]
+    );
+
+    const playKinds = new Set([
+      'play', 'skip', 'reverse', 'draw2', 'draw2_stack',
+      'wild', 'wild4', 'wild4_stack', 'swap_prompt', 'wild_rotate', 'win',
+    ]);
+
+    if (playKinds.has(tr.kind) && tr.card && tr.actor !== undefined) {
+      const fromSpec = isSelf(tr.actor)
+        ? [`card:${tr.card.id}`, 'hand', `player-${tr.actor}`]
+        : [`player-${tr.actor}`];
+      flights.push({
+        from: fromSpec,
+        to: ['discard'],
+        cardHtml: renderLastCardHtml(tr.card, { compact: true }),
+        delayMs: 0,
+        durationMs: 430,
+        label: `${tr.isJumpIn ? '⚡搶出 ' : ''}${nameOf(tr.actor)} ➜ 棄牌堆`,
+      });
+    }
+
+    if ((tr.kind === 'draw' || tr.kind === 'draw_playable' || tr.kind === 'draw_penalty') && tr.actor !== undefined) {
+      const count = Math.min(Math.max(1, tr.drawnCount || 1), 4);
+      for (let i = 0; i < count; i += 1) {
+        flights.push({
+          from: ['deck'],
+          to: seatOf(tr.actor, true),
+          cardHtml: backHtml,
+          delayMs: i * 90,
+          durationMs: 420,
+          label: i === 0 ? `抽牌堆 ➜ ${nameOf(tr.actor)}${(tr.drawnCount || 1) > 1 ? ` (+${tr.drawnCount})` : ''}` : '',
+        });
+      }
+    } else if ((tr.kind === 'draw2' || tr.kind === 'wild4' || tr.kind === 'catch') && tr.targetSide !== undefined) {
+      const count = Math.min(Math.max(1, tr.drawnCount || 2), 4);
+      const baseDelay = tr.kind === 'catch' ? 0 : 280;
+      for (let i = 0; i < count; i += 1) {
+        flights.push({
+          from: ['deck'],
+          to: seatOf(tr.targetSide, true),
+          cardHtml: backHtml,
+          delayMs: baseDelay + i * 85,
+          durationMs: 420,
+          label: i === 0 ? `罰抽 +${tr.drawnCount || count} ➜ ${nameOf(tr.targetSide)}` : '',
+        });
+      }
+    } else if (tr.kind === 'swap' && tr.actor !== undefined && tr.targetSide !== undefined) {
+      flights.push(
+        {
+          from: [`player-${tr.actor}`],
+          to: [`player-${tr.targetSide}`],
+          cardHtml: backHtml,
+          delayMs: 0,
+          durationMs: 480,
+          label: `${nameOf(tr.actor)} ⇌ ${nameOf(tr.targetSide)}`,
+        },
+        {
+          from: [`player-${tr.targetSide}`],
+          to: [`player-${tr.actor}`],
+          cardHtml: backHtml,
+          delayMs: 60,
+          durationMs: 480,
+        },
+      );
+    } else if (tr.kind === 'wild_rotate') {
+      const n = state.playerCount || 2;
+      const dir = tr.direction === -1 ? -1 : 1;
+      for (let s = 0; s < n; s += 1) {
+        const nextS = (s + dir + n) % n;
+        flights.push({
+          from: [`player-${s}`],
+          to: [`player-${nextS}`],
+          cardHtml: backHtml,
+          delayMs: 260 + s * 60,
+          durationMs: 440,
+          label: s === 0 ? `全員${dir === 1 ? '順時針' : '逆時針'}換牌 ↻` : '',
+        });
+      }
+    }
+
+    this._flights.play(this.tableEl, flights, {
+      reduced: ctx.motionMode === 'reduced',
+      preRects,
+      onBusyChange: (busy) => ctx.onAnimationStateChange?.(busy),
+    });
   }
 
   _renderNow() {
@@ -383,7 +489,7 @@ export class LastCardView {
     const viewerSide = isSpectator ? -1 : (isLocal ? state.turn : ctx.localSide);
     const canAct = !isSpectator && state.winner === null && (isLocal || ctx.localSide === state.turn);
     const needPrivacyCover = isLocal && state.winner === null && this.localRevealedTurn !== state.turn;
-    const { enableSwapTarget, enableRotateAll, allowDrawStacking, allowJumpIn } = state.options;
+    const { enableSwapTarget, enableRotateAll, allowDrawStacking, allowJumpIn, afterDrawRule } = state.options;
     const pendingDraw = state.pendingDrawCount || 0;
 
     const cs = this._describeCutscene(this.activeCutscene, nameOf);
@@ -425,7 +531,7 @@ export class LastCardView {
         : '';
 
       return `
-        <div class="${cardCls}" role="listitem">
+        <div class="${cardCls}" role="listitem" data-motion-anchor="player-${s}">
           ${showDelta ? `<span class="hud-delta-pop tone-${cs.tone || 'accent'}">${cs.deltaText}</span>` : ''}
           <span class="hud-score-corner tone-${cnt <= 1 ? 'danger' : (cnt <= 3 ? 'warm' : 'accent')}" title="剩餘 ${cnt} 張">${cnt === 1 ? 'LAST! 1' : `${cnt} 張`}</span>
           <div class="lc-seat-head">
@@ -554,6 +660,7 @@ export class LastCardView {
       : '';
     const ringColor = COLOR_HEX[state.activeColor] || '#f59e0b';
     const ruleTags = [];
+    ruleTags.push(afterDrawRule === 'end_turn' ? '抽牌即換人' : '抽到可出');
     if (allowDrawStacking) ruleTags.push('🔥+2/+4互疊');
     if (allowJumpIn) ruleTags.push('⚡同牌搶出');
     if (enableSwapTarget) ruleTags.push('⇌指定換牌');
@@ -592,11 +699,11 @@ export class LastCardView {
         ${floatingCutsceneHtml}
 
         <div class="lc-pile-group">
-          <button type="button" class="lc-card back draw-deck ${pendingDraw > 0 ? 'penalty-active' : ''} ${this.activeCutscene?.kind?.startsWith('draw') ? 'anim-shake-card' : ''}" data-action="draw" ${canAct && state.phase === 'play' && !needPrivacyCover ? '' : 'disabled'}>
+          <button type="button" class="lc-card back draw-deck ${pendingDraw > 0 ? 'penalty-active' : ''} ${this.activeCutscene?.kind?.startsWith('draw') ? 'anim-shake-card' : ''}" data-action="draw" data-motion-anchor="deck" ${canAct && state.phase === 'play' && !needPrivacyCover ? '' : 'disabled'}>
             <span>${pendingDraw > 0 ? `罰抽 +${pendingDraw}` : '抽牌'}</span>
             <small>${state.drawPileCount} 張</small>
           </button>
-          <div class="lc-discard-wrap">
+          <div class="lc-discard-wrap" data-motion-anchor="discard">
             ${state.topCard ? renderLastCardHtml(state.topCard, { extraClass: discardAnimClass }) : ''}
           </div>
         </div>
@@ -615,7 +722,7 @@ export class LastCardView {
         ${dockContentHtml}
       </div>
 
-      <div class="hf-zone fixed-hand-dock">
+      <div class="hf-zone fixed-hand-dock" data-motion-anchor="hand">
         <div class="hf-zone-label" style="display:flex;justify-content:space-between;align-items:center;">
           <span>${isSpectator ? '👁️ 觀戰視角' : `${nameOf(viewerSide)} 的手牌 · ${myHand.length} 張`}</span>
           ${isLocal && !needPrivacyCover && state.winner === null ? '<button type="button" class="btn btn-sm" data-action="hide-hand">遮蔽手牌</button>' : ''}
@@ -627,6 +734,7 @@ export class LastCardView {
 
   destroy() {
     this._clearCutscene();
+    this._flights.destroy();
     this.mount.innerHTML = '';
   }
 }

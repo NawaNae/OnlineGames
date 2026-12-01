@@ -86,6 +86,8 @@ export class BlackjackModel extends BaseGameModel {
     this.round = 1;
     this.shoeSeq = -1;
     this.shoe = [];
+    this.actionSeq = 0;
+    this.lastMoves = [];
     this._reshuffleShoe();
     this._prepareBettingRound();
     this.lastEvent = `第 1/${this.options.totalRounds} 局開始！請各玩家選擇本局下注籌碼（起始 💰 ${INITIAL_CHIPS}）。`;
@@ -158,11 +160,22 @@ export class BlackjackModel extends BaseGameModel {
     }
 
     // Standard round-robin deal: 2 cards to each betted player + 2 cards to dealer
+    this.actionSeq += 1;
+    this.lastMoves = [];
     for (let pass = 0; pass < 2; pass += 1) {
       for (const s of bettedSides) {
-        this.hands[s].push(this._drawCard());
+        const card = this._drawCard();
+        this.hands[s].push(card);
+        this.lastMoves.push({ kind: 'deal', to: 'player', side: s, card: { ...card } });
       }
-      this.dealerHand.push(this._drawCard());
+      const dCard = this._drawCard();
+      this.dealerHand.push(dCard);
+      this.lastMoves.push({
+        kind: 'deal',
+        to: 'dealer',
+        card: { ...dCard },
+        hiddenForHole: pass === 1,
+      });
     }
 
     const bjSides = [];
@@ -207,9 +220,22 @@ export class BlackjackModel extends BaseGameModel {
         || this.statuses[s] === 'five_card',
     );
 
+    if (this.dealerHand.length >= 2) {
+      this.lastMoves.push({
+        kind: 'dealer_reveal',
+        to: 'dealer',
+        card: { ...this.dealerHand[1] },
+      });
+    }
     if (hasAlivePlayer) {
       while (evaluateBlackjackHand(this.dealerHand).total < 17) {
-        this.dealerHand.push(this._drawCard());
+        const dCard = this._drawCard();
+        this.dealerHand.push(dCard);
+        this.lastMoves.push({
+          kind: 'dealer_draw',
+          to: 'dealer',
+          card: { ...dCard },
+        });
       }
     }
 
@@ -387,7 +413,10 @@ export class BlackjackModel extends BaseGameModel {
       }
 
       if (action.type === 'hit') {
-        this.hands[side].push(this._drawCard());
+        const drawn = this._drawCard();
+        this.hands[side].push(drawn);
+        this.actionSeq += 1;
+        this.lastMoves = [{ kind: 'hit', to: 'player', side, card: { ...drawn } }];
         const ev = evaluateBlackjackHand(this.hands[side]);
         if (ev.isBust) {
           this.statuses[side] = 'bust';
@@ -409,6 +438,8 @@ export class BlackjackModel extends BaseGameModel {
 
       if (action.type === 'stand') {
         this.statuses[side] = 'stood';
+        this.actionSeq += 1;
+        this.lastMoves = [];
         const ev = evaluateBlackjackHand(this.hands[side]);
         this.lastEvent = `${side + 1} 號位選擇停牌（${ev.total} 點）。`;
         this._advancePlayTurn();
@@ -425,7 +456,10 @@ export class BlackjackModel extends BaseGameModel {
         }
         this.chips[side] -= extra;
         this.bets[side] += extra;
-        this.hands[side].push(this._drawCard());
+        const drawn = this._drawCard();
+        this.hands[side].push(drawn);
+        this.actionSeq += 1;
+        this.lastMoves = [{ kind: 'double', to: 'player', side, card: { ...drawn } }];
         const ev = evaluateBlackjackHand(this.hands[side]);
         if (ev.isBust) {
           this.statuses[side] = 'bust';
@@ -542,6 +576,8 @@ export class BlackjackModel extends BaseGameModel {
       shoeSeq: this.shoeSeq,
       resignedSides: [...this.resignedSides],
       winner: this.winner,
+      actionSeq: this.actionSeq,
+      lastMoves: this.lastMoves.map((m) => ({ ...m, card: m.card ? { ...m.card } : null })),
       lastEvent: this.lastEvent,
       turnBannerText,
       turnBannerSub,
@@ -555,6 +591,9 @@ export class BlackjackModel extends BaseGameModel {
       state.dealerHand = [state.dealerHand[0], { hidden: true }];
       state.dealerEval = evaluateBlackjackHand([state.dealerHand[0]]);
       state.dealerHoleHidden = true;
+      state.lastMoves = (state.lastMoves || []).map((m) => (
+        m.hiddenForHole ? { ...m, card: { hidden: true } } : m
+      ));
     }
     return state;
   }
@@ -578,6 +617,8 @@ export class BlackjackModel extends BaseGameModel {
       shoeSeq: this.shoeSeq,
       resignedSides: [...this.resignedSides],
       winner: this.winner,
+      actionSeq: this.actionSeq,
+      lastMoves: this.lastMoves.map((m) => ({ ...m, card: m.card ? { ...m.card } : null })),
       lastEvent: this.lastEvent,
       seed: this.seed,
     };
@@ -606,6 +647,10 @@ export class BlackjackModel extends BaseGameModel {
     this.shoeSeq = data.shoeSeq ?? 0;
     this.resignedSides = [...(data.resignedSides || [])];
     this.winner = data.winner ?? null;
+    this.actionSeq = data.actionSeq ?? 0;
+    this.lastMoves = Array.isArray(data.lastMoves)
+      ? data.lastMoves.map((m) => ({ ...m, card: m.card ? { ...m.card } : null }))
+      : [];
     this.lastEvent = data.lastEvent || '';
     this.seed = data.seed ?? 1;
   }

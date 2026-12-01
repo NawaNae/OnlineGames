@@ -91,6 +91,7 @@ export class LastCardModel extends BaseGameModel {
       enableRotateAll: true,
       allowDrawStacking: true,
       allowJumpIn: false,
+      afterDrawRule: 'play_drawn', // 'play_drawn' (UNO official) | 'end_turn'
     };
     this.reset(options);
   }
@@ -101,11 +102,13 @@ export class LastCardModel extends BaseGameModel {
     this.playerCount = LC_VALID_PLAYER_COUNTS.includes(reqPlayers)
       ? reqPlayers
       : (this.playerCount || 2);
+    const rawAfterDraw = options.afterDrawRule ?? this.options.afterDrawRule ?? 'play_drawn';
     this.options = {
       enableSwapTarget: options.enableSwapTarget ?? this.options.enableSwapTarget ?? true,
       enableRotateAll: options.enableRotateAll ?? this.options.enableRotateAll ?? true,
       allowDrawStacking: options.allowDrawStacking ?? this.options.allowDrawStacking ?? true,
       allowJumpIn: options.allowJumpIn ?? this.options.allowJumpIn ?? false,
+      afterDrawRule: rawAfterDraw === 'end_turn' ? 'end_turn' : 'play_drawn',
     };
 
     this.reshuffleCount = 0;
@@ -361,6 +364,7 @@ export class LastCardModel extends BaseGameModel {
       enableRotateAll: data.options?.enableRotateAll ?? true,
       allowDrawStacking: data.options?.allowDrawStacking ?? true,
       allowJumpIn: data.options?.allowJumpIn ?? false,
+      afterDrawRule: data.options?.afterDrawRule === 'end_turn' ? 'end_turn' : 'play_drawn',
     };
     this.winner = data.winner ?? null;
     this.lastEvent = data.lastEvent || '';
@@ -615,7 +619,9 @@ export class LastCardModel extends BaseGameModel {
       this.hands[actor].push(card);
       this.lastVulnerable[actor] = false;
       const top = this.discardPile[this.discardPile.length - 1];
-      if (isCardPlayable(card, top, this.activeColor, 0)) {
+      const canImmediatelyPlay = this.options.afterDrawRule !== 'end_turn'
+        && isCardPlayable(card, top, this.activeColor, 0);
+      if (canImmediatelyPlay) {
         this.phase = 'drawn_play';
         this.drawnCardId = card.id;
         this._recordTransition('draw_playable', { actor, drawnCount: 1 });
@@ -623,7 +629,9 @@ export class LastCardModel extends BaseGameModel {
       } else {
         this.turn = this._nextActiveSide(actor, 1);
         this._recordTransition('draw', { actor, drawnCount: 1 });
-        this.lastEvent = `玩家 ${actor + 1} 抽了 1 張牌，無牌可出換下一位。`;
+        this.lastEvent = this.options.afterDrawRule === 'end_turn'
+          ? `玩家 ${actor + 1} 抽了 1 張牌，依規則回合結束換下一位。`
+          : `玩家 ${actor + 1} 抽了 1 張牌，無牌可出換下一位。`;
       }
       return { ok: true };
     }

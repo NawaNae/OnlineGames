@@ -426,3 +426,24 @@ test('BigTwo index createGame initializes 2-player model and renders view cleanl
   view.destroy();
   assert.equal(mountMock.innerHTML, '');
 });
+
+test('BigTwo records actionSeq and lastMove for card flight trajectories', () => {
+  const g = new BigTwoModel({ seed: 77, playerCount: 2 });
+  const init = g.getState();
+  assert.equal(init.actionSeq, 0);
+  assert.equal(init.lastMove, null);
+
+  const starter = init.turn;
+  const starterId = init.starterCardId;
+  assert.equal(g.applyAction({ type: 'play', side: starter, cardIds: [starterId] }).ok, true);
+  const s1 = g.getState();
+  assert.equal(s1.actionSeq, 1);
+  assert.equal(s1.lastMove.type, 'play');
+  assert.equal(s1.lastMove.side, starter);
+  assert.equal(s1.lastMove.cards[0].id, starterId);
+
+  const copy = new BigTwoModel({ seed: 1 });
+  copy.deserialize(g.serialize());
+  assert.equal(copy.getState().actionSeq, 1);
+  assert.equal(copy.getState().lastMove.cards[0].id, starterId);
+});

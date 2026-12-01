@@ -78,6 +78,7 @@ export class OldMaidModel extends BaseGameModel {
 
     this.resignedSides = [];
     this.shuffleSeq = 0;
+    this.actionSeq = 0;
     this.lastDraw = null;
     this.loser = null;
     this.winner = null;
@@ -202,6 +203,7 @@ export class OldMaidModel extends BaseGameModel {
         : -1;
 
       let paired = false;
+      this.actionSeq += 1;
       if (matchIdx !== -1) {
         const [matchCard] = this.hands[side].splice(matchIdx, 1);
         paired = true;
@@ -209,6 +211,7 @@ export class OldMaidModel extends BaseGameModel {
         this.lastDraw = {
           drawer: side,
           target,
+          cardIndex,
           paired: true,
           pairCards: [cloneCard(drawnCard), cloneCard(matchCard)],
           drawnCard: null,
@@ -218,6 +221,7 @@ export class OldMaidModel extends BaseGameModel {
         this.lastDraw = {
           drawer: side,
           target,
+          cardIndex,
           paired: false,
           pairCards: [],
           drawnCard: cloneCard(drawnCard),
@@ -347,6 +351,7 @@ export class OldMaidModel extends BaseGameModel {
         ? {
           drawer: this.lastDraw.drawer,
           target: this.lastDraw.target,
+          cardIndex: this.lastDraw.cardIndex ?? 0,
           paired: this.lastDraw.paired,
           pairCards: cloneCards(this.lastDraw.pairCards),
           drawnCard: cloneCard(this.lastDraw.drawnCard),
@@ -354,6 +359,7 @@ export class OldMaidModel extends BaseGameModel {
         : null,
       discardedPairCount: this.discardedPairCount,
       shuffleSeq: this.shuffleSeq,
+      actionSeq: this.actionSeq,
       turn: this.turn,
       winner: this.winner,
       resignedSides: [...this.resignedSides],
@@ -397,6 +403,7 @@ export class OldMaidModel extends BaseGameModel {
         ? {
           drawer: this.lastDraw.drawer,
           target: this.lastDraw.target,
+          cardIndex: this.lastDraw.cardIndex ?? 0,
           paired: this.lastDraw.paired,
           pairCards: cloneCards(this.lastDraw.pairCards),
           drawnCard: cloneCard(this.lastDraw.drawnCard),
@@ -404,6 +411,7 @@ export class OldMaidModel extends BaseGameModel {
         : null,
       discardedPairCount: this.discardedPairCount,
       shuffleSeq: this.shuffleSeq,
+      actionSeq: this.actionSeq,
       turn: this.turn,
       winner: this.winner,
       resignedSides: [...this.resignedSides],
@@ -426,6 +434,7 @@ export class OldMaidModel extends BaseGameModel {
       ? {
         drawer: data.lastDraw.drawer,
         target: data.lastDraw.target,
+        cardIndex: data.lastDraw.cardIndex ?? 0,
         paired: Boolean(data.lastDraw.paired),
         pairCards: cloneCards(data.lastDraw.pairCards),
         drawnCard: cloneCard(data.lastDraw.drawnCard),
@@ -433,6 +442,7 @@ export class OldMaidModel extends BaseGameModel {
       : null;
     this.discardedPairCount = data.discardedPairCount ?? 0;
     this.shuffleSeq = data.shuffleSeq ?? 0;
+    this.actionSeq = data.actionSeq ?? 0;
     this.turn = data.turn ?? 0;
     this.winner = data.winner ?? null;
     this.resignedSides = Array.isArray(data.resignedSides) ? [...data.resignedSides] : [];

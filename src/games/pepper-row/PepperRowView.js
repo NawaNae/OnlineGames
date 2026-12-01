@@ -1,5 +1,6 @@
 import { MAX_HP, getCardSpice, getRowSpice } from './PepperRowModel.js';
 import { renderPlayerHudStrip } from '../../ui/PlayerHud.js';
+import { CardFlightManager } from '../shared/cardMotion.js';
 
 function spiceTier(spice) {
   if (spice >= 7) return 'tier-7';
@@ -48,19 +49,25 @@ export class PepperRowView {
     this._playFrames = [];
     this._playIndex = -1;
     this._playTimer = null;
+    this._flights = new CardFlightManager();
 
     this.mount.innerHTML = `<div class="pr-table" id="pr-table"></div>`;
     this.tableEl = this.mount.querySelector('#pr-table');
     this.tableEl.addEventListener('click', (ev) => this._onClick(ev));
   }
 
-  _clearPlayback() {
+  _clearPlayback({ notify = true } = {}) {
     if (this._playTimer) {
       clearTimeout(this._playTimer);
       this._playTimer = null;
     }
+    this._flights.cancel({ notify: false });
+    const wasPlaying = this._playIndex >= 0;
     this._playFrames = [];
     this._playIndex = -1;
+    if (notify && wasPlaying) {
+      this.lastCtx?.onAnimationStateChange?.(false);
+    }
   }
 
   _buildPlaybackFrames(state) {
@@ -206,11 +213,43 @@ export class PepperRowView {
   }
 
   _startPlayback(frames) {
-    this._clearPlayback();
+    this._clearPlayback({ notify: false });
     if (!frames.length) return;
     this._playFrames = frames;
     this._playIndex = 0;
+    this.lastCtx?.onAnimationStateChange?.(true);
     this._scheduleNextFrame();
+  }
+
+  _playFrameFlight(frame, nameOf) {
+    if (!frame || frame.activeSide === null || frame.activeSide === undefined) return;
+    const ctx = this.lastCtx || {};
+    const flights = [];
+    if ((frame.kind === 'place' || frame.kind === 'bust-hit') && frame.activeCard !== null) {
+      const targetRow = frame.kind === 'bust-hit' ? frame.bustRow : frame.highlightRow;
+      if (targetRow >= 0) {
+        flights.push({
+          from: [`player-${frame.activeSide}`],
+          to: [`row-${targetRow}`],
+          cardHtml: renderPepperCard(frame.activeCard, { small: true }),
+          durationMs: 420,
+          label: `${nameOf(frame.activeSide)} ➜ 第 ${targetRow + 1} 列`,
+        });
+      }
+    } else if ((frame.kind === 'bust-clear' || frame.kind === 'take-row') && frame.highlightRow >= 0 && frame.activeCard !== null) {
+      flights.push({
+        from: [`row-${frame.highlightRow}`],
+        to: [`player-${frame.activeSide}`],
+        cardHtml: renderPepperCard(frame.activeCard, { small: true }),
+        durationMs: 420,
+        label: `第 ${frame.highlightRow + 1} 列吃辣 ➜ ${nameOf(frame.activeSide)}`,
+      });
+    }
+    if (flights.length > 0) {
+      this._flights.play(this.tableEl, flights, {
+        reduced: ctx.motionMode === 'reduced',
+      });
+    }
   }
 
   _scheduleNextFrame() {
@@ -533,7 +572,7 @@ export class PepperRowView {
 
       if (canChooseRow) {
         return `
-          <button type="button" class="${trackCls} choosable" data-row-idx="${idx}">
+          <button type="button" class="${trackCls} choosable" data-row-idx="${idx}" data-motion-anchor="row-${idx}">
             <div class="pr-row-meta">
               <strong>第 ${idx + 1} 列</strong>
               <span class="pr-row-spice">${rowSpice}🌶</span>
@@ -544,7 +583,7 @@ export class PepperRowView {
         `;
       }
       return `
-        <div class="${trackCls}">
+        <div class="${trackCls}" data-motion-anchor="row-${idx}">
           <div class="pr-row-meta">
             <strong>第 ${idx + 1} 列</strong>
             <span class="pr-row-spice">${rowSpice}🌶</span>
@@ -609,10 +648,15 @@ export class PepperRowView {
         ${handSectionHtml}
       </div>
     `;
+
+    if (isPlayingAnim && frame) {
+      this._playFrameFlight(frame, nameOf);
+    }
   }
 
   destroy() {
-    this._clearPlayback();
+    this._clearPlayback({ notify: false });
+    this._flights.destroy();
     this.mount.innerHTML = '';
   }
 }
