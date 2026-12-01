@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HanafudaModel, HANAFUDA_DECK, evaluateYaku } from '../../src/games/hanafuda/HanafudaModel.js';
+import {
+  HanafudaModel,
+  HANAFUDA_DECK,
+  evaluateYaku,
+  groupCapturedCards,
+} from '../../src/games/hanafuda/HanafudaModel.js';
 import {
   HANAFUDA_ART_VIEWBOX,
   MONTH_ACCENTS,
@@ -200,4 +205,31 @@ test('Hanafuda artwork renders authentic month botanicals and distinct special m
   assert.ok(renderHanafudaArtwork(HANAFUDA_DECK.find((c) => c.id === '10-1')).includes('data-motif="deer"'));
   assert.ok(renderHanafudaArtwork(HANAFUDA_DECK.find((c) => c.id === '6-1')).includes('data-motif="butterfly"'));
   assert.ok(renderHanafudaArtwork(HANAFUDA_DECK.find((c) => c.id === '9-1')).includes('壽'));
+});
+
+test('groupCapturedCards groups captured cards by rank order (光/種/短/素) and sorts by month', () => {
+  const byId = (id) => HANAFUDA_DECK.find((c) => c.id === id);
+  const mixed = [
+    byId('10-3'), // chaff 10月
+    byId('8-1'),  // bright 8月
+    byId('10-2'), // ribbon 10月
+    byId('1-3'),  // chaff 1月
+    byId('7-1'),  // animal 7月
+    byId('1-1'),  // bright 1月
+    byId('6-1'),  // animal 6月
+    byId('1-2'),  // ribbon 1月
+  ];
+
+  const groups = groupCapturedCards(mixed);
+  assert.deepEqual(groups.map((g) => g.type), ['bright', 'animal', 'ribbon', 'chaff']);
+  assert.deepEqual(groups.map((g) => g.label), ['光', '種', '短', '素']);
+  assert.deepEqual(groups[0].cards.map((c) => c.id), ['1-1', '8-1']);
+  assert.deepEqual(groups[1].cards.map((c) => c.id), ['6-1', '7-1']);
+  assert.deepEqual(groups[2].cards.map((c) => c.id), ['1-2', '10-2']);
+  assert.deepEqual(groups[3].cards.map((c) => c.id), ['1-3', '10-3']);
+
+  // Empty capture returns 4 empty groups cleanly
+  const emptyGroups = groupCapturedCards([]);
+  assert.equal(emptyGroups.length, 4);
+  assert.equal(emptyGroups.every((g) => g.cards.length === 0), true);
 });

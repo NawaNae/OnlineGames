@@ -13,6 +13,21 @@ export const TYPE_LABELS = {
   chaff: '素',
 };
 
+export const CAPTURE_TYPE_ORDER = Object.freeze(['bright', 'animal', 'ribbon', 'chaff']);
+
+export function groupCapturedCards(capturedCards = []) {
+  const buckets = new Map(CAPTURE_TYPE_ORDER.map((type) => [type, []]));
+  for (const card of capturedCards || []) {
+    const list = buckets.get(card?.type);
+    if (list) list.push(card);
+  }
+  return CAPTURE_TYPE_ORDER.map((type) => ({
+    type,
+    label: TYPE_LABELS[type],
+    cards: buckets.get(type).sort((a, b) => (a.month - b.month) || String(a.id).localeCompare(String(b.id))),
+  }));
+}
+
 export const HANAFUDA_YAKU_GUIDE = Object.freeze([
   { id: 'goko', name: '五光', points: '10 分', cardIds: ['1-1', '3-1', '8-1', '11-1', '12-1'], desc: '全部 5 張光牌' },
   { id: 'shiko', name: '四光', points: '8 分', cardIds: ['1-1', '3-1', '8-1', '12-1'], desc: '不含柳間道風的 4 張光牌' },

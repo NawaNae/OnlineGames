@@ -3,6 +3,7 @@ import {
   HANAFUDA_YAKU_GUIDE,
   MONTH_NAMES,
   TYPE_LABELS,
+  groupCapturedCards,
 } from './HanafudaModel.js';
 import {
   HANAFUDA_ART_VIEWBOX,
@@ -51,27 +52,63 @@ function renderCardHtml(card, { interactive = false, selected = false, matchable
   `;
 }
 
-function renderCapturedRow(title, cards, yakuObj, koikoiCount) {
-  const counts = {
-    bright: cards.filter((c) => c.type === 'bright').length,
-    animal: cards.filter((c) => c.type === 'animal').length,
-    ribbon: cards.filter((c) => c.type === 'ribbon').length,
-    chaff: cards.filter((c) => c.type === 'chaff').length,
-  };
+function renderCapturedRow(title, cards, yakuObj, koikoiCount, { compact = false, showModeToggle = false } = {}) {
+  const groups = groupCapturedCards(cards);
+  const countByType = Object.fromEntries(groups.map((g) => [g.type, g.cards.length]));
+  const nonEmpty = groups.filter((g) => g.cards.length > 0);
   const yakuBadges = yakuObj.yaku.length
     ? yakuObj.yaku.map((y) => `<span class="hf-yaku-pill">${y.name} +${y.points}</span>`).join('')
     : '<span class="muted">尚未成役</span>';
 
+  let cardsBody = '<span class="muted hf-cap-empty">尚無收牌</span>';
+  if (nonEmpty.length > 0) {
+    if (compact) {
+      cardsBody = `
+        <div class="hf-capture-compact-list">
+          ${nonEmpty.map((g) => `
+            <div class="hf-capture-compact-row type-${g.type}">
+              <span class="hf-type-badge ${g.type}">${g.label} ${g.cards.length}</span>
+              <div class="hf-capture-compact-chips">
+                ${g.cards.map((c) => `<span class="hf-mini-chip type-${c.type}" title="${MONTH_NAMES[c.month]} · ${c.name}">${c.month}月${c.name}</span>`).join('')}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    } else {
+      cardsBody = `
+        <div class="hf-capture-groups">
+          ${nonEmpty.map((g) => `
+            <div class="hf-capture-group type-${g.type}">
+              <div class="hf-capture-group-head">
+                <span class="hf-type-badge ${g.type}">${g.label}</span>
+                <span class="hf-group-count">${g.cards.length}</span>
+              </div>
+              <div class="hf-capture-stack">
+                ${g.cards.map((c) => renderCardHtml(c, { extraClass: 'hf-cap-card' })).join('')}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+  }
+
   return `
-    <div class="hf-capture-box">
+    <div class="hf-capture-box ${compact ? 'is-compact' : ''}">
       <div class="hf-capture-head">
-        <strong>${title}</strong>
-        <span class="muted">光${counts.bright} 種${counts.animal} 短${counts.ribbon} 素${counts.chaff}${koikoiCount ? ` · 來來×${koikoiCount}` : ''}</span>
+        <div class="hf-capture-title-wrap">
+          <strong>${title}</strong>
+          <span class="muted">光${countByType.bright} 種${countByType.animal} 短${countByType.ribbon} 素${countByType.chaff}${koikoiCount ? ` · 來來×${koikoiCount}` : ''}</span>
+        </div>
+        ${showModeToggle ? `
+          <button type="button" class="btn btn-sm hf-cap-toggle" data-action="toggle-capture-mode" aria-pressed="${compact}" title="切換收牌區視覺牌面或精簡顯示">
+            ${compact ? '🃏 牌面' : '🏷️ 精簡'}
+          </button>
+        ` : ''}
       </div>
       <div class="hf-yaku-row">${yakuBadges}</div>
-      <div class="hf-capture-cards">
-        ${cards.length ? cards.map((c) => `<span class="hf-mini-chip type-${c.type}" title="${c.name}">${c.month}月${c.plant}·${TYPE_LABELS[c.type]}</span>`).join('') : '<span class="muted">尚無收牌</span>'}
-      </div>
+      <div class="hf-capture-cards">${cardsBody}</div>
     </div>
   `;
 }
@@ -86,61 +123,68 @@ function renderYakuReferencePanel(capturedCards = []) {
   };
 
   return `
-    <div class="hf-yaku-guide">
-      <div class="hf-yaku-guide-head">
-        <strong>📖 花牌（來來 Koi-Koi）參考牌型一覽</strong>
-        <span class="muted">同月份即可配對收牌｜總分 ≥7 分 ×2｜對方喊來來後反勝 ×2</span>
-      </div>
-      <div class="hf-yaku-guide-grid">
-        ${HANAFUDA_YAKU_GUIDE.map((entry) => {
-          let chipsHtml = '';
-          let done = false;
-          if (entry.cardIds && !entry.countType) {
-            const ownedCnt = entry.cardIds.filter((id) => ownedIds.has(id)).length;
-            const need = entry.countNeed || entry.cardIds.length;
-            done = ownedCnt >= need;
-            chipsHtml = entry.cardIds.map((id) => {
-              const c = CARD_BY_ID.get(id);
-              const has = ownedIds.has(id);
-              const thumb = c
-                ? `<svg class="hf-guide-thumb" viewBox="${HANAFUDA_ART_VIEWBOX}" aria-hidden="true">${renderHanafudaArtwork(c)}</svg>`
-                : '';
-              return `<span class="hf-guide-chip ${has ? 'owned' : ''}">${thumb}<span>${has ? '✓ ' : ''}${c ? `${c.month}月${c.name}` : id}</span></span>`;
-            }).join('');
-          } else if (entry.countType) {
-            const cur = counts[entry.countType] || 0;
-            done = cur >= entry.countNeed && (!entry.cardIds || entry.cardIds.every((id) => ownedIds.has(id)));
-            chipsHtml = `<span class="hf-guide-chip ${done ? 'owned' : ''}">目前 ${cur} / ${entry.countNeed} 張${entry.cardIds ? `（需含柳間道風${ownedIds.has('11-1') ? '✓' : ''}）` : ''}</span>`;
-          }
-          return `
-            <div class="hf-guide-item ${done ? 'completed' : ''}">
-              <div class="hf-guide-top">
-                <strong>${entry.name}</strong>
-                <span class="hf-yaku-pill">${entry.points}</span>
-              </div>
-              <div class="hf-guide-desc">${entry.desc}</div>
-              <div class="hf-guide-chips">${chipsHtml}</div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-      <details class="hf-deck-atlas">
-        <summary>🎴 展開全 12 月花牌圖鑑（48 張 · 依月份認識光／種／短／素）</summary>
-        <div class="hf-atlas-grid">
-          ${Array.from({ length: 12 }, (_, idx) => {
-            const m = idx + 1;
-            const mCards = HANAFUDA_DECK.filter((c) => c.month === m);
-            return `
-              <div class="hf-atlas-month">
-                <div class="hf-atlas-month-title">${MONTH_NAMES[m]}</div>
-                <div class="hf-atlas-cards">
-                  ${mCards.map((c) => renderCardHtml(c)).join('')}
-                </div>
-              </div>
-            `;
-          }).join('')}
+    <div class="hf-guide-backdrop" data-action="close-guide-backdrop">
+      <div class="hf-yaku-guide hf-guide-modal" role="dialog" aria-modal="true" aria-label="花牌參考牌型">
+        <div class="hf-yaku-guide-head">
+          <div class="hf-guide-head-text">
+            <strong>📖 花牌（來來 Koi-Koi）參考牌型一覽</strong>
+            <span class="muted">同月份配對收牌｜總分 ≥7 分 ×2｜對方喊來來後反勝 ×2</span>
+          </div>
+          <button type="button" class="btn btn-sm hf-guide-close" data-action="close-guide" aria-label="關閉參考牌型">✕ 關閉</button>
         </div>
-      </details>
+        <div class="hf-guide-body">
+          <div class="hf-yaku-guide-grid">
+            ${HANAFUDA_YAKU_GUIDE.map((entry) => {
+              let chipsHtml = '';
+              let done = false;
+              if (entry.cardIds && !entry.countType) {
+                const ownedCnt = entry.cardIds.filter((id) => ownedIds.has(id)).length;
+                const need = entry.countNeed || entry.cardIds.length;
+                done = ownedCnt >= need;
+                chipsHtml = entry.cardIds.map((id) => {
+                  const c = CARD_BY_ID.get(id);
+                  const has = ownedIds.has(id);
+                  const thumb = c
+                    ? `<svg class="hf-guide-thumb" viewBox="${HANAFUDA_ART_VIEWBOX}" aria-hidden="true">${renderHanafudaArtwork(c)}</svg>`
+                    : '';
+                  return `<span class="hf-guide-chip ${has ? 'owned' : ''}">${thumb}<span>${has ? '✓ ' : ''}${c ? `${c.month}月${c.name}` : id}</span></span>`;
+                }).join('');
+              } else if (entry.countType) {
+                const cur = counts[entry.countType] || 0;
+                done = cur >= entry.countNeed && (!entry.cardIds || entry.cardIds.every((id) => ownedIds.has(id)));
+                chipsHtml = `<span class="hf-guide-chip ${done ? 'owned' : ''}">目前 ${cur} / ${entry.countNeed} 張${entry.cardIds ? `（需含柳間道風${ownedIds.has('11-1') ? '✓' : ''}）` : ''}</span>`;
+              }
+              return `
+                <div class="hf-guide-item ${done ? 'completed' : ''}">
+                  <div class="hf-guide-top">
+                    <strong>${entry.name}</strong>
+                    <span class="hf-yaku-pill">${entry.points}</span>
+                  </div>
+                  <div class="hf-guide-desc">${entry.desc}</div>
+                  <div class="hf-guide-chips">${chipsHtml}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <details class="hf-deck-atlas">
+            <summary>🎴 展開全 12 月花牌圖鑑（48 張 · 依月份認識光／種／短／素）</summary>
+            <div class="hf-atlas-grid">
+              ${Array.from({ length: 12 }, (_, idx) => {
+                const m = idx + 1;
+                const mCards = HANAFUDA_DECK.filter((c) => c.month === m);
+                return `
+                  <div class="hf-atlas-month">
+                    <div class="hf-atlas-month-title">${MONTH_NAMES[m]}</div>
+                    <div class="hf-atlas-cards">
+                      ${mCards.map((c) => renderCardHtml(c)).join('')}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </details>
+        </div>
+      </div>
     </div>
   `;
 }
@@ -150,6 +194,7 @@ export class HanafudaView {
     this.mount = mount;
     this.selectedHandId = null;
     this.showYakuGuide = false;
+    this.compactCaptures = false;
     this.lastState = null;
     this.lastCtx = null;
 
@@ -164,6 +209,15 @@ export class HanafudaView {
     this.tableEl.addEventListener('click', (ev) => this._onClick(ev));
     this.tableEl.addEventListener('mouseover', (ev) => this._onHover(ev, true));
     this.tableEl.addEventListener('mouseout', (ev) => this._onHover(ev, false));
+    this._onKeyDown = (ev) => {
+      if (ev.key === 'Escape' && this.showYakuGuide) {
+        this.showYakuGuide = false;
+        this._renderNow();
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', this._onKeyDown);
+    }
   }
 
   _clearPlayback({ notify = true } = {}) {
@@ -296,6 +350,21 @@ export class HanafudaView {
 
     if (ev.target.closest('button[data-action="toggle-guide"]')) {
       this.showYakuGuide = !this.showYakuGuide;
+      this._renderNow();
+      return;
+    }
+
+    if (
+      ev.target.closest('button[data-action="close-guide"]') ||
+      ev.target.dataset?.action === 'close-guide-backdrop'
+    ) {
+      this.showYakuGuide = false;
+      this._renderNow();
+      return;
+    }
+
+    if (ev.target.closest('button[data-action="toggle-capture-mode"]')) {
+      this.compactCaptures = !this.compactCaptures;
       this._renderNow();
       return;
     }
@@ -539,11 +608,8 @@ export class HanafudaView {
       ${renderPlayerHudStrip(hudItems)}
 
       <div class="hf-zone hf-opp-zone">
-        <div class="hf-zone-label" style="display:flex;justify-content:space-between;align-items:center;">
+        <div class="hf-zone-label">
           <span>${nameOf(oppSide)} 的手牌（${oppHand.length} 張）</span>
-          <button type="button" class="btn btn-sm ${this.showYakuGuide ? 'btn-primary' : ''}" data-action="toggle-guide">
-            📖 ${this.showYakuGuide ? '收起役種表' : '參考牌型'}
-          </button>
         </div>
         <div class="hf-row">${oppHand.map((c) => renderCardHtml(c, { compact: true })).join('') || '<span class="muted">已無手牌</span>'}</div>
       </div>
@@ -551,9 +617,14 @@ export class HanafudaView {
       <div class="hf-field-mat">
         <div class="hf-field-head">
           <div class="hf-zone-label" style="color:rgba(255,248,232,0.9);margin:0;">場牌區（${displayField.length} 張 · 同月份配對收牌）</div>
-          <div class="hf-deck-badge ${activeStep?.kind?.startsWith('deck_flip') ? 'is-flipping' : ''}" data-motion-anchor="deck">
-            <span class="hf-deck-mini-back">🎴</span>
-            <span>牌山 ${state.deckCount} 張</span>
+          <div class="hf-field-tools">
+            <button type="button" class="btn btn-sm hf-guide-trigger ${this.showYakuGuide ? 'btn-primary' : ''}" data-action="toggle-guide">
+              📖 參考牌型
+            </button>
+            <div class="hf-deck-badge ${activeStep?.kind?.startsWith('deck_flip') ? 'is-flipping' : ''}" data-motion-anchor="deck">
+              <span class="hf-deck-mini-back">🎴</span>
+              <span>牌山 ${state.deckCount} 張</span>
+            </div>
           </div>
         </div>
         <div class="hf-row field-row" data-motion-anchor="field">
@@ -592,8 +663,8 @@ export class HanafudaView {
       </div>
 
       <div class="hf-captures-grid">
-        ${renderCapturedRow(`${nameOf(viewerSide)} 收牌區`, state.captured[viewerSide], state.yaku[viewerSide], state.koikoiCount[viewerSide])}
-        ${renderCapturedRow(`${nameOf(oppSide)} 收牌區`, state.captured[oppSide], state.yaku[oppSide], state.koikoiCount[oppSide])}
+        ${renderCapturedRow(`${nameOf(viewerSide)} 收牌區`, state.captured[viewerSide], state.yaku[viewerSide], state.koikoiCount[viewerSide], { compact: this.compactCaptures, showModeToggle: true })}
+        ${renderCapturedRow(`${nameOf(oppSide)} 收牌區`, state.captured[oppSide], state.yaku[oppSide], state.koikoiCount[oppSide], { compact: this.compactCaptures, showModeToggle: false })}
       </div>
 
       ${this.showYakuGuide ? renderYakuReferencePanel(state.captured[viewerSide] || []) : ''}
@@ -607,6 +678,9 @@ export class HanafudaView {
   destroy() {
     this._clearPlayback({ notify: false });
     this._flights.destroy();
+    if (typeof window !== 'undefined' && this._onKeyDown) {
+      window.removeEventListener('keydown', this._onKeyDown);
+    }
     this.mount.innerHTML = '';
   }
 }
