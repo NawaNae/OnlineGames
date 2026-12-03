@@ -10,6 +10,7 @@ import {
   TM_ETFS,
   TM_TEMPLE_IDS,
   TM_CALM_GLOBAL_TEXT,
+  TM_TILE_EVENTS,
   getLivePrice,
   getUpgradeCost,
   getBaseToll,
@@ -148,22 +149,30 @@ test('Buying empty land sets Lv.0 (5% toll), upgrading follows zone matrix, and 
   snap.tiles[1].surge = 0;
   model.deserialize(snap);
 
-  // Buy empty land -> Lv.0
+  // Buy empty land -> Lv.0 (default allowMultiUpgrade=false blocks immediate upgrade on same landing)
   const buyRes = model.applyAction({ type: 'buy', side: 0 });
   assert.equal(buyRes.ok, true);
   let st = model.getState();
   assert.equal(st.tiles[1].owner, 0);
   assert.equal(st.tiles[1].lv, 0);
   assert.equal(st.players[0].cash, 5000 - 1950);
+  assert.equal(st.builtThisTurn, true);
+  assert.equal(st.options.allowMultiUpgrade, false);
+  assert.equal(model.applyAction({ type: 'upgrade', side: 0 }).ok, false);
 
-  // Upgrade Lv.0 -> Lv.1 costs 30% of 1950 = 585
+  // Next visit onto own tile: allows 1 upgrade (Lv.0 -> Lv.1 costs 30% of 1950 = 585), blocks 2nd upgrade
+  const snapRevisit = model.serialize();
+  snapRevisit.builtThisTurn = false;
+  snapRevisit.players[0].pos = 1;
+  snapRevisit.phase = 'post_roll';
+  model.deserialize(snapRevisit);
   const up1 = model.applyAction({ type: 'upgrade', side: 0 });
   assert.equal(up1.ok, true);
   st = model.getState();
   assert.equal(st.tiles[1].lv, 1);
   assert.equal(st.players[0].cash, 5000 - 1950 - Math.round(1950 * 0.3));
+  assert.equal(model.applyAction({ type: 'upgrade', side: 0 }).ok, false);
 
-  // Cannot upgrade twice on same landing if we enforce 1 build per turn? Wait: allow upgrading once per landing or check behavior
   // Verify passing start grants +300
   const snap2 = model.serialize();
   snap2.players[0].pos = 30;
@@ -583,4 +592,141 @@ test('GameSessionController P2P sync and createGame factory work seamlessly with
   assert.ok(created.model instanceof TaiwanMonopolyModel);
   assert.equal(typeof created.view.render, 'function');
   assert.equal(typeof created.view.destroy, 'function');
+});
+
+test('allowMultiUpgrade option permits multi-level building in one turn while default restricts to 1 build per visit', () => {
+  const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, allowMultiUpgrade: true, seed: 2025 });
+  assert.equal(model.getState().options.allowMultiUpgrade, true);
+
+  const snap = model.serialize();
+  snap.players[0].pos = 1;
+  snap.players[0].cash = 10000;
+  snap.phase = 'post_roll';
+  model.deserialize(snap);
+
+  assert.equal(model.applyAction({ type: 'buy', side: 0 }).ok, true);
+  assert.equal(model.applyAction({ type: 'upgrade', side: 0 }).ok, true);
+  assert.equal(model.applyAction({ type: 'upgrade', side: 0 }).ok, true);
+  assert.equal(model.getState().tiles[1].lv, 2);
+
+  // Round-trip serialization preserves allowMultiUpgrade
+  const clone = new TaiwanMonopolyModel();
+  clone.deserialize(model.serialize());
+  assert.equal(clone.getState().options.allowMultiUpgrade, true);
+  assert.equal(clone.applyAction({ type: 'upgrade', side: 0 }).ok, true);
+  assert.equal(clone.getState().tiles[1].lv, 3);
+});
+
+test('Stock candlestick OHLC history, unrealized P&L, realized P&L, and fog-of-war masking are accurate', () => {
+  const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 777 });
+  const initSt = model.getState();
+
+  // Initial OHLC history exists and has valid candles for TAIEX and all 4 ETFs
+  assert.ok(Array.isArray(initSt.taiexHistory) && initSt.taiexHistory.length >= 6);
+  for (const c of initSt.taiexHistory) {
+    assert.ok(c.high >= Math.max(c.open, c.close));
+    assert.ok(c.low <= Math.min(c.open, c.close));
+  }
+  for (const etf of initSt.etfs) {
+    assert.ok(Array.isArray(etf.history) && etf.history.length >= 6);
+    assert.equal(etf.history[etf.history.length - 1].close, etf.price);
+  }
+
+  // Buy 2 shares of 0050 at 200 -> cost basis 400, unrealized 0, realized 0
+  assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '0050', delta: 2 }).ok, true);
+  let st = model.getState();
+  assert.equal(st.players[0].etfCostBasis['0050'], 400);
+  assert.equal(st.players[0].etfUnrealizedPnl['0050'], 0);
+  assert.equal(st.players[0].totalUnrealizedPnl, 0);
+  assert.equal(st.players[0].totalRealizedPnl, 0);
+
+  // Simulate price rising from 200 to 260
+  const snap = model.serialize();
+  const etf0 = snap.etfs.find((e) => e.code === '0050');
+  etf0.price = 260;
+  model.deserialize(snap);
+
+  // Buy 2 more shares at 260 -> total 4 shares, cost basis 400 + 520 = 920 (avg 230)
+  // Market value = 4 * 260 = 1040 -> unrealized P&L = +120
+  assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '0050', delta: 2 }).ok, true);
+  st = model.getState();
+  assert.equal(st.players[0].etfCostBasis['0050'], 920);
+  assert.equal(st.players[0].etfUnrealizedPnl['0050'], 120);
+  assert.equal(st.players[0].totalUnrealizedPnl, 120);
+
+  // Sell 1 share at 260 -> avg cost 230 -> realized +30, remaining 3 shares cost basis 690, unrealized +90
+  const sellRes = model.applyAction({ type: 'tradeStock', side: 0, code: '0050', delta: -1 });
+  assert.equal(sellRes.ok, true);
+  assert.equal(sellRes.realizedPnl, 30);
+  st = model.getState();
+  assert.equal(st.players[0].etfHoldings['0050'], 3);
+  assert.equal(st.players[0].etfCostBasis['0050'], 690);
+  assert.equal(st.players[0].etfUnrealizedPnl['0050'], 90);
+  assert.equal(st.players[0].etfRealizedPnl['0050'], 30);
+  assert.equal(st.players[0].totalRealizedPnl, 30);
+  assert.equal(st.players[0].lastStockSale.code, '0050');
+  assert.equal(st.players[0].lastStockSale.realizedPnl, 30);
+
+  // Fog-of-war hides opponent's cost basis & P&L
+  const oppView = model.getPublicStateFor(1);
+  assert.equal(oppView.players[0].etfCostBasis, null);
+  assert.equal(oppView.players[0].etfUnrealizedPnl, null);
+  assert.equal(oppView.players[0].etfRealizedPnl, null);
+  assert.equal(oppView.players[0].totalUnrealizedPnl, null);
+  assert.equal(oppView.players[0].totalRealizedPnl, null);
+  assert.equal(oppView.players[0].lastStockSale, null);
+
+  // Advancing a full round appends a new OHLC candle to TAIEX and all ETFs
+  const prevLen = model.getState().taiexHistory.length;
+  model.applyAction({ type: 'roll', side: 0, forcedDice: 1, skipLocalEvent: true });
+  model.applyAction({ type: 'endTurn', side: 0 });
+  model.applyAction({ type: 'roll', side: 1, forcedDice: 1, skipLocalEvent: true });
+  model.applyAction({ type: 'endTurn', side: 1 });
+  const afterRound = model.getState();
+  assert.equal(afterRound.taiexHistory.length, prevLen + 1);
+  assert.equal(afterRound.taiexHistory[afterRound.taiexHistory.length - 1].close, afterRound.taiex);
+});
+
+test('Every non-corner station has dedicated geographically accurate local events and roll records lastMove', () => {
+  const stations = TM_TILES.filter((t) => t.type !== 'corner');
+  assert.equal(stations.length, 28);
+  for (const st of stations) {
+    const pool = TM_TILE_EVENTS[st.id];
+    assert.ok(pool, `Missing dedicated TM_TILE_EVENTS for station ${st.id} (${st.name})`);
+    assert.ok(Array.isArray(pool.positive) && pool.positive.length >= 2, `Need >=2 positive events for ${st.name}`);
+    assert.ok(Array.isArray(pool.negative) && pool.negative.length >= 2, `Need >=2 negative events for ${st.name}`);
+    assert.ok(Array.isArray(pool.flavor) && pool.flavor.length >= 2, `Need >=2 flavor events for ${st.name}`);
+  }
+
+  // Zhiben (id 12, Taitung) must never trigger Hualien Gongzheng Baozi or Yilan Xueshan Tunnel
+  const zhibenText = [
+    ...TM_TILE_EVENTS[12].positive,
+    ...TM_TILE_EVENTS[12].negative,
+    ...TM_TILE_EVENTS[12].flavor,
+  ].map((e) => `${e.title} ${e.desc}`).join(' ');
+  assert.equal(zhibenText.includes('公正包子'), false);
+  assert.equal(zhibenText.includes('雪山隧道'), false);
+  assert.equal(zhibenText.includes('礁溪'), false);
+
+  // Kaohsiung (id 15) must never trigger Tainan Wa Kueh or Kenting
+  const khText = [
+    ...TM_TILE_EVENTS[15].positive,
+    ...TM_TILE_EVENTS[15].negative,
+    ...TM_TILE_EVENTS[15].flavor,
+  ].map((e) => `${e.title} ${e.desc}`).join(' ');
+  assert.equal(khText.includes('碗粿'), false);
+  assert.equal(khText.includes('墾丁'), false);
+  assert.equal(khText.includes('台南'), false);
+
+  // Rolling records lastMove for step-by-step animation
+  const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 555 });
+  const r = model.applyAction({ type: 'roll', side: 0, forcedDice: 4, skipLocalEvent: true });
+  assert.equal(r.ok, true);
+  const lm = model.getState().lastMove;
+  assert.ok(lm && lm.seq >= 1);
+  assert.equal(lm.side, 0);
+  assert.equal(lm.fromPos, 0);
+  assert.equal(lm.toPos, 4);
+  assert.equal(lm.steps, 4);
+  assert.equal(lm.baseDice, 4);
 });

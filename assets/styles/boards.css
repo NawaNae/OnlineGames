@@ -8509,14 +8509,151 @@ body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-
   transform: scale(0.94);
 }
 
-.tm-dice-btn.rolling svg {
-  animation: tmSpinDice 0.4s ease-in-out infinite;
+.tm-dice-btn.rolling .tm-dice-cube {
+  display: inline-flex;
+  animation: tmDiceTumble 0.36s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
 }
 
-@keyframes tmSpinDice {
-  0% { transform: rotate(0deg) scale(1); }
-  50% { transform: rotate(180deg) scale(0.88); }
-  100% { transform: rotate(360deg) scale(1); }
+.tm-dice-cube {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.35));
+}
+
+@keyframes tmDiceTumble {
+  0% { transform: rotate(0deg) translateY(0) scale(1); }
+  25% { transform: rotate(95deg) translateY(-7px) scale(1.09, 0.92); }
+  50% { transform: rotate(190deg) translateY(1px) scale(0.92, 1.08); }
+  75% { transform: rotate(280deg) translateY(-5px) scale(1.06, 0.95); }
+  100% { transform: rotate(360deg) translateY(0) scale(1); }
+}
+
+/* Step-by-step Walking & Landing Feedback */
+.tm-tile.is-walk-trail {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: color-mix(in srgb, #facc15 14%, var(--tm-panel-strong));
+}
+
+.tm-tile.is-walk-step {
+  border-color: #facc15;
+  background: color-mix(in srgb, #facc15 24%, var(--tm-panel-strong));
+  box-shadow: 0 0 0 2px #facc15, 0 6px 18px rgba(250, 204, 21, 0.38);
+  transform: scale(1.045);
+  z-index: 6;
+}
+
+.tm-tile.is-landed-pulse {
+  border-color: var(--tm-blue);
+  box-shadow: 0 0 0 2.5px var(--tm-blue), 0 0 22px rgba(10, 132, 255, 0.58);
+  animation: tmLandPulse 0.32s var(--tm-spring);
+  z-index: 7;
+}
+
+@keyframes tmLandPulse {
+  0% { transform: scale(1.09); }
+  60% { transform: scale(0.98); }
+  100% { transform: scale(1); }
+}
+
+.tm-p-dot.is-hopping {
+  animation: tmTokenHop 0.145s ease-out;
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.85), 0 4px 10px rgba(0, 0, 0, 0.6);
+}
+
+@keyframes tmTokenHop {
+  0% { transform: translateY(0) scale(1.1); }
+  45% { transform: translateY(-7px) scale(1.26); }
+  100% { transform: translateY(0) scale(1.12); }
+}
+
+.tm-pass-start-pop {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 9;
+  font-size: 0.54rem;
+  font-weight: 900;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #111827;
+  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.55);
+  animation: tmFloatBonus 0.55s var(--tm-spring);
+  pointer-events: none;
+}
+
+@keyframes tmFloatBonus {
+  0% { opacity: 0; transform: translateY(5px) scale(0.8); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.tm-map-player-pin {
+  transition: transform 0.14s ease-out;
+}
+
+.tm-walk-feedback {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 4px;
+}
+
+.tm-dice-reveal-chip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--tm-tile-hover);
+  border: 1px solid var(--tm-border-hi);
+}
+
+.tm-dice-reveal-chip.is-pop svg {
+  animation: tmDicePop 0.26s var(--tm-spring);
+}
+
+@keyframes tmDicePop {
+  0% { transform: scale(0.65) rotate(-18deg); }
+  70% { transform: scale(1.14) rotate(6deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+.tm-dice-reveal-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tm-walk-status {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--tm-text);
+}
+
+.tm-walk-bar {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.24);
+  overflow: hidden;
+}
+
+.tm-walk-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.14s ease-out;
+}
+
+.tm-walk-bonus-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--tm-amber);
 }
 
 .tm-dice-hint {
@@ -8775,6 +8912,17 @@ body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-
   font-size: 0.68rem;
   font-weight: 700;
   color: var(--tm-blue);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.tm-realized-summary {
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--tm-border);
+  font-size: 0.68rem;
 }
 
 :root[data-color-mode="dark"] .tm-mini-head {
@@ -8840,7 +8988,7 @@ body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-
 .tm-modal-sheet {
   width: 100%;
   max-width: 470px;
-  max-height: 84dvh;
+  max-height: 86dvh;
   overflow-y: auto;
   border-radius: 20px;
   background: var(--tm-panel-strong);
@@ -8848,6 +8996,198 @@ body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
   padding: 16px;
   color: var(--tm-text);
+}
+
+.tm-modal-sheet.is-stock-modal {
+  max-width: 580px;
+}
+
+/* Taiwan Stock K-Line Candlestick Chart & P&L UI */
+.tm-kline-card {
+  border-radius: 13px;
+  background: var(--tm-tile-hover);
+  border: 1px solid var(--tm-border);
+  padding: 9px 10px 6px;
+  margin-bottom: 10px;
+}
+
+.tm-kline-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: 7px;
+}
+
+.tm-kline-tab {
+  border: 1px solid var(--tm-border);
+  background: var(--tm-panel-bg);
+  color: var(--tm-text-sub);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: inherit;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.tm-kline-tab.active {
+  background: rgba(10, 132, 255, 0.16);
+  border-color: var(--tm-blue);
+  color: var(--tm-text);
+}
+
+.tm-kline-ohlc {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 0.67rem;
+  margin-bottom: 4px;
+  color: var(--tm-text-sub);
+}
+
+.tm-kline-ohlc-left,
+.tm-kline-legend {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tm-kline-badge {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.18);
+  font-weight: 700;
+  font-size: 0.62rem;
+}
+
+.tm-ma5-lbl { color: #f59e0b; font-weight: 700; }
+.tm-cost-lbl { color: #38bdf8; font-weight: 700; }
+
+.tm-kline-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  user-select: none;
+}
+
+.tm-candle-hit {
+  cursor: pointer;
+}
+
+.tm-modal-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 9px;
+}
+
+.tm-stat-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: var(--tm-tile-hover);
+  border: 1px solid var(--tm-border);
+  font-size: 0.7rem;
+}
+
+.tm-stat-cell span {
+  color: var(--tm-text-muted);
+  font-size: 0.63rem;
+}
+
+.tm-stat-cell strong {
+  font-size: 0.84rem;
+}
+
+.tm-sale-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 0.72rem;
+  margin-bottom: 9px;
+  border: 1px solid var(--tm-border);
+  background: var(--tm-tile-hover);
+}
+
+.tm-sale-banner.is-gain {
+  border-color: rgba(239, 68, 68, 0.42);
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.tm-sale-banner.is-loss {
+  border-color: rgba(34, 197, 94, 0.42);
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.tm-etf-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: var(--tm-tile-hover);
+  border: 1px solid var(--tm-border);
+  margin-bottom: 8px;
+  transition: border-color 0.15s;
+}
+
+.tm-etf-row.is-chart-active {
+  border-color: var(--tm-blue);
+}
+
+.tm-etf-info {
+  cursor: pointer;
+  min-width: 0;
+}
+
+.tm-etf-price-inline {
+  font-size: 0.74rem;
+  margin-left: 4px;
+}
+
+.tm-etf-pnl-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.tm-pnl-chip {
+  font-size: 0.64rem;
+  font-weight: 700;
+  padding: 1.5px 6px;
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--tm-text-sub);
+}
+
+.tm-pnl-chip.is-muted {
+  font-weight: 500;
+  color: var(--tm-text-muted);
+}
+
+.tm-pnl-chip.tm-up {
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--tm-red);
+}
+
+.tm-pnl-chip.tm-down {
+  background: rgba(22, 163, 74, 0.14);
+  color: var(--tm-green);
 }
 
 .tm-modal-head {
@@ -8888,18 +9228,6 @@ body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-
   font-size: 0.76rem;
   color: var(--tm-text-muted);
   padding: 8px 0;
-}
-
-.tm-etf-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 10px;
-  border-radius: 11px;
-  background: var(--tm-tile-hover);
-  border: 1px solid var(--tm-border);
-  margin-bottom: 8px;
 }
 
 .tm-etf-title { font-weight: 700; font-size: 0.84rem; }
@@ -9118,60 +9446,179 @@ body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-
 }
 
 /* ==========================================================================
-   Taiwan Monopoly Fullscreen Rules (Large / Medium / Compact Portrait & Landscape)
+   Taiwan Monopoly Fullscreen Rules — True Edge-to-Edge Fill
+   Covers Desktop (Large), Tablet Portrait/Landscape (Medium/Large),
+   Phone Portrait/Landscape (Compact) with 0 wasted space & fitScale unset.
    ========================================================================== */
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"] .room-stage {
+  padding:
+    max(44px, calc(env(safe-area-inset-top) + 40px))
+    max(4px, env(safe-area-inset-right))
+    max(4px, env(safe-area-inset-bottom))
+    max(4px, env(safe-area-inset-left));
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="landscape"] .room-stage {
+  padding:
+    max(38px, calc(env(safe-area-inset-top) + 34px))
+    max(4px, env(safe-area-inset-right))
+    max(4px, env(safe-area-inset-bottom))
+    max(4px, env(safe-area-inset-left));
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"] .board-mount {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"] .tm-shell {
   max-width: none;
-  width: min(1560px, calc(var(--fs-stage-w, 1280px) - 10px));
-  padding: 7px 10px;
+  width: var(--fs-stage-w, 100%);
+  height: var(--fs-stage-h, 100%);
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 6px 8px;
   gap: 6px;
+  border-radius: 14px;
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"] .tm-stock-bar {
+  flex-shrink: 0;
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"] .tm-broadcast-toast {
   top: 44px;
 }
 
-body.is-game-fullscreen[data-fs-game="taiwan-monopoly"]:not([data-fs-tier="compact"]) .tm-main-grid {
-  grid-template-columns: minmax(0, 1fr) clamp(280px, 24%, 340px);
-  gap: 12px;
-  align-items: start;
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"] .tm-main-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  align-items: stretch;
 }
 
-body.is-game-fullscreen[data-fs-game="taiwan-monopoly"]:not([data-fs-tier="compact"]) .tm-board-grid {
-  grid-template-rows: repeat(8, clamp(52px, calc((var(--fs-stage-h, 740px) - 124px) / 8), 92px));
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"] .tm-board-wrap {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"] .tm-board-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+  grid-template-rows: repeat(8, minmax(0, 1fr));
   gap: 4px;
 }
 
-body.is-game-fullscreen[data-fs-game="taiwan-monopoly"]:not([data-fs-tier="compact"]) .tm-tile {
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"] .tm-tile {
   min-height: 0;
+  height: 100%;
 }
 
-body.is-game-fullscreen[data-fs-game="taiwan-monopoly"]:not([data-fs-tier="compact"]) .tm-tile-name {
-  font-size: clamp(0.72rem, 0.95vw, 0.86rem);
-}
-
-body.is-game-fullscreen[data-fs-game="taiwan-monopoly"]:not([data-fs-tier="compact"]) .tm-tile-price {
-  font-size: clamp(0.6rem, 0.78vw, 0.72rem);
-}
-
-body.is-game-fullscreen[data-fs-game="taiwan-monopoly"]:not([data-fs-tier="compact"]) .tm-board-center {
-  grid-template-columns: clamp(200px, 34%, 290px) minmax(0, 1fr);
-}
-
-body.is-game-fullscreen[data-fs-game="taiwan-monopoly"]:not([data-fs-tier="compact"]) .tm-taiwan-svg {
-  max-height: calc(var(--fs-stage-h, 740px) - 250px);
-}
-
-body.is-game-fullscreen[data-fs-game="taiwan-monopoly"]:not([data-fs-tier="compact"]) .tm-sidebar {
-  max-height: calc(var(--fs-stage-h, 740px) - 68px);
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"] .tm-sidebar {
+  height: 100%;
+  min-height: 0;
   overflow-y: auto;
 }
 
-/* Compact Fullscreen Portrait (e.g. 390x844) */
+/* Desktop & Tablet Landscape (Large / Medium Landscape) */
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .tm-main-grid {
+  grid-template-columns: minmax(0, 1fr) clamp(268px, 24%, 340px);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 10px;
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .tm-board-center {
+  grid-template-columns: clamp(185px, 34%, 290px) minmax(0, 1fr);
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .tm-map-panel {
+  display: flex;
+  min-height: 0;
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .tm-map-toggle-btn,
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="landscape"]:not([data-fs-tier="compact"]) .tm-mobile-nav {
+  display: none;
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"]:not([data-fs-tier="compact"]) .tm-tile-name {
+  font-size: clamp(0.72rem, 1.05vw, 0.88rem);
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"]:not([data-fs-tier="compact"]) .tm-tile-price {
+  font-size: clamp(0.58rem, 0.82vw, 0.72rem);
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"]:not([data-fs-tier="compact"]) .tm-taiwan-svg {
+  max-height: 100%;
+}
+
+/* Tablet Portrait (e.g. iPad 768x1024, 820x1180 — data-fs-tier="medium" & portrait) */
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="portrait"]:not([data-fs-tier="compact"]) .tm-shell {
+  padding: 6px;
+  gap: 6px;
+  border-radius: 12px;
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="portrait"]:not([data-fs-tier="compact"]) .tm-main-grid {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1.62fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="portrait"]:not([data-fs-tier="compact"]) .tm-board-center {
+  grid-template-columns: clamp(148px, 31%, 230px) minmax(0, 1fr);
+  gap: 6px;
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="portrait"]:not([data-fs-tier="compact"]) .tm-map-panel {
+  display: flex;
+  min-height: 0;
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="portrait"]:not([data-fs-tier="compact"]) .tm-map-toggle-btn,
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="portrait"]:not([data-fs-tier="compact"]) .tm-mobile-nav {
+  display: none;
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="portrait"]:not([data-fs-tier="compact"]) .tm-sidebar {
+  display: grid;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+  gap: 8px;
+  align-items: start;
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="portrait"]:not([data-fs-tier="compact"]) .tm-round-meta,
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="portrait"]:not([data-fs-tier="compact"]) .tm-etf-chip.hide-sm {
+  display: inline-flex;
+}
+
+/* Compact Fullscreen Base (Phone Portrait & Phone Landscape) */
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .room-stage {
+  padding:
+    max(40px, calc(env(safe-area-inset-top) + 36px))
+    max(2px, env(safe-area-inset-right))
+    max(2px, env(safe-area-inset-bottom))
+    max(2px, env(safe-area-inset-left));
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"][data-fs-orient="landscape"] .room-stage {
+  padding:
+    max(34px, calc(env(safe-area-inset-top) + 30px))
+    max(2px, env(safe-area-inset-right))
+    max(2px, env(safe-area-inset-bottom))
+    max(2px, env(safe-area-inset-left));
+}
+
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-shell {
-  width: calc(var(--fs-stage-w, 380px) - 4px);
-  padding: 4px 6px;
-  gap: 5px;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 10px;
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-stock-bar {
@@ -9193,16 +9640,15 @@ body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] 
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-board-wrap {
-  padding: 4px;
+  padding: 3px;
+  border-radius: 11px;
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-board-grid {
-  grid-template-rows: repeat(8, 33px);
   gap: 2px;
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-tile {
-  min-height: 33px;
   border-radius: 5px;
   padding: 1px;
 }
@@ -9223,17 +9669,18 @@ body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] 
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-tile-name {
-  font-size: 0.5rem;
+  font-size: 0.54rem;
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-tile-price {
-  display: none;
+  font-size: 0.44rem;
+  margin-top: 1px;
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-p-dot {
-  width: 10px;
-  height: 10px;
-  font-size: 0.42rem;
+  width: 11px;
+  height: 11px;
+  font-size: 0.44rem;
   border-width: 1px;
 }
 
@@ -9262,27 +9709,27 @@ body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] 
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-global-event-strip {
-  font-size: 0.6rem;
+  font-size: 0.62rem;
   padding: 3px 7px;
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-dice-btn {
-  width: 54px;
-  height: 54px;
-  border-radius: 15px;
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-local-event-box {
-  padding: 6px 7px;
+  padding: 6px 8px;
   gap: 3px;
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-event-headline {
-  font-size: 0.76rem;
+  font-size: 0.78rem;
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-event-desc {
-  font-size: 0.64rem;
+  font-size: 0.66rem;
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-btn {
@@ -9330,32 +9777,35 @@ body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] 
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-metric-val {
-  font-size: 0.9rem;
+  font-size: 0.92rem;
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-tier="compact"] .tm-props-scroll {
-  max-height: 44px;
+  max-height: 60px;
 }
 
-/* Compact Fullscreen Landscape (e.g. 844x390) */
+/* Compact Fullscreen Portrait (e.g. 390x844) — fills 100% of screen height! */
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="portrait"][data-fs-tier="compact"] .tm-main-grid {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 5px;
+}
+
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="portrait"][data-fs-tier="compact"] .tm-mobile-nav {
+  display: grid;
+  flex-shrink: 0;
+  padding: 3px;
+}
+
+/* Compact Fullscreen Landscape (e.g. 844x390) — fills 100% of screen height & width! */
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="landscape"][data-fs-tier="compact"] .tm-main-grid {
-  grid-template-columns: minmax(0, 1fr) 236px;
-  gap: 8px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) clamp(210px, 28%, 256px);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 6px;
 }
 
-body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="landscape"][data-fs-tier="compact"] .tm-board-grid {
-  grid-template-rows: repeat(8, clamp(24px, calc((var(--fs-stage-h, 340px) - 78px) / 8), 35px));
-  gap: 2px;
-}
-
-body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="landscape"][data-fs-tier="compact"] .tm-tile {
-  min-height: 0;
-}
-
-body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="landscape"][data-fs-tier="compact"] .tm-sidebar {
-  max-height: calc(var(--fs-stage-h, 340px) - 52px);
-  overflow-y: auto;
+body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="landscape"][data-fs-tier="compact"] .tm-tile-price {
+  display: none;
 }
 
 body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="landscape"][data-fs-tier="compact"] .tm-mobile-nav {
@@ -9368,7 +9818,20 @@ body.is-game-fullscreen[data-fs-game="taiwan-monopoly"][data-fs-orient="landscap
   border-radius: 12px;
 }
 
-:root[data-motion="reduced"] .tm-dice-btn.rolling svg,
+@media (max-width: 520px) {
+  .tm-etf-row {
+    grid-template-columns: 1fr;
+  }
+  .tm-qty-ctrl {
+    justify-content: flex-end;
+  }
+}
+
+:root[data-motion="reduced"] .tm-dice-btn.rolling .tm-dice-cube,
+:root[data-motion="reduced"] .tm-tile.is-landed-pulse,
+:root[data-motion="reduced"] .tm-p-dot.is-hopping,
+:root[data-motion="reduced"] .tm-pass-start-pop,
+:root[data-motion="reduced"] .tm-dice-reveal-chip.is-pop svg,
 :root[data-motion="reduced"] .tm-broadcast-toast {
   animation: none !important;
 }

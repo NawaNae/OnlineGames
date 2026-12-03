@@ -27,7 +27,85 @@ function fmtPct(pct) {
   return `${sign}${num.toFixed(1)}%`;
 }
 
-function renderDiceSvg(val) {
+function fmtPnl(val) {
+  const num = Math.round(Number(val || 0));
+  if (num > 0) return `+${fmtNum(num)}萬`;
+  if (num < 0) return `-${fmtNum(Math.abs(num))}萬`;
+  return '0萬';
+}
+
+function pnlToneClass(val) {
+  const num = Number(val || 0);
+  if (num > 0) return 'tm-up';
+  if (num < 0) return 'tm-down';
+  return 'tm-muted-txt';
+}
+
+let _sharedAudioCtx = null;
+function playTactileTone(kind = 'step', stepIdx = 0) {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!_sharedAudioCtx) _sharedAudioCtx = new AudioCtx();
+    if (_sharedAudioCtx.state === 'suspended') return;
+    const now = _sharedAudioCtx.currentTime;
+    const osc = _sharedAudioCtx.createOscillator();
+    const gain = _sharedAudioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(_sharedAudioCtx.destination);
+    if (kind === 'dice') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(220 + (stepIdx % 5) * 45, now);
+      gain.gain.setValueAtTime(0.045, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      osc.start(now);
+      osc.stop(now + 0.05);
+    } else if (kind === 'step') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(360 + Math.min(stepIdx, 8) * 38, now);
+      osc.frequency.exponentialRampToValueAtTime(520 + Math.min(stepIdx, 8) * 42, now + 0.055);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } else if (kind === 'start') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(587, now);
+      osc.frequency.setValueAtTime(880, now + 0.06);
+      gain.gain.setValueAtTime(0.07, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.start(now);
+      osc.stop(now + 0.19);
+    } else if (kind === 'land') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, now);
+      osc.frequency.exponentialRampToValueAtTime(659.25, now + 0.09);
+      gain.gain.setValueAtTime(0.07, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.start(now);
+      osc.stop(now + 0.17);
+    }
+  } catch {
+    // Ignore audio context restrictions
+  }
+}
+
+function unlockAudioContext() {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!_sharedAudioCtx) _sharedAudioCtx = new AudioCtx();
+    if (_sharedAudioCtx.state === 'suspended') {
+      _sharedAudioCtx.resume().catch(() => {});
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+function renderDiceSvg(val, size = 44) {
   const pips = {
     1: [[22, 22]],
     2: [[13, 13], [31, 31]],
@@ -37,9 +115,18 @@ function renderDiceSvg(val) {
     6: [[13, 12], [31, 12], [13, 22], [31, 22], [13, 32], [31, 32]],
   }[val] || [[22, 22]];
 
-  return `<svg width="42" height="42" viewBox="0 0 44 44" aria-hidden="true">
-    <rect x="2" y="2" width="40" height="40" rx="10" fill="#FFFFFF"/>
-    ${pips.map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="3.6" fill="#0A84FF"/>`).join('')}
+  const pipColor = (val === 1 || val === 4) ? '#EF4444' : '#0F172A';
+  const pipRadius = val === 1 ? 5.2 : 3.5;
+
+  return `<svg width="${size}" height="${size}" viewBox="0 0 44 44" aria-hidden="true">
+    <defs>
+      <linearGradient id="tmDiceFace" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#FFFFFF"/>
+        <stop offset="100%" stop-color="#E2E8F0"/>
+      </linearGradient>
+    </defs>
+    <rect x="2" y="2" width="40" height="40" rx="10" fill="url(#tmDiceFace)" stroke="#CBD5E1" stroke-width="1.2"/>
+    ${pips.map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="${pipRadius}" fill="${pipColor}"/>`).join('')}
   </svg>`;
 }
 
@@ -70,6 +157,8 @@ export class TaiwanMonopolyView {
     this.mobileTab = 'board'; // 'board' | 'map'
     this.showSurgePct = false;
     this.isRollingAnim = false;
+    this.selectedChartCode = 'TAIEX'; // 'TAIEX' | '0050' | '正2' | '反1' | '反2'
+    this.selectedCandleIdx = null;
     this.tradeDirection = 'buy';
     this.tradeTargetTileId = null;
     this.tradeDraftPrice = 1500;
@@ -78,6 +167,11 @@ export class TaiwanMonopolyView {
     this._activeToast = null;
     this._toastTimer = null;
     this._rollTimer = null;
+    this._rollCycleTimer = null;
+    this._diceFaceVal = 5;
+    this._seenMoveSeq = null;
+    this._walkAnim = null; // { phase: 'reveal'|'walking'|'landed', side, currentPos, visited: number[], stepIdx, totalSteps, baseDice, bonus, passedStartBanner }
+    this._walkTimer = null;
     this._surgeTimer = null;
 
     this._onClick = (ev) => this._handleClick(ev);
@@ -170,9 +264,103 @@ export class TaiwanMonopolyView {
     }
   }
 
+  _clearWalkAnim(notifyEnd = false) {
+    if (this._walkTimer) {
+      clearTimeout(this._walkTimer);
+      this._walkTimer = null;
+    }
+    const wasActive = Boolean(this._walkAnim);
+    this._walkAnim = null;
+    if (notifyEnd && wasActive && !this.isRollingAnim) {
+      this.lastCtx?.onAnimationStateChange?.(false);
+    }
+  }
+
+  _startMoveAnimation(move) {
+    this._clearWalkAnim(false);
+    if (!move || move.kind !== 'roll' || move.steps <= 0) return;
+
+    const path = [];
+    for (let s = 1; s <= move.steps; s += 1) {
+      path.push((move.fromPos + s) % 32);
+    }
+
+    this._diceFaceVal = move.baseDice || 5;
+    this._walkAnim = {
+      phase: 'reveal',
+      side: move.side,
+      currentPos: move.fromPos,
+      path,
+      visited: [move.fromPos],
+      stepIdx: 0,
+      totalSteps: move.steps,
+      baseDice: move.baseDice,
+      bonus: move.bonus || 0,
+      passedStartBanner: false,
+      finalPos: move.finalPos,
+    };
+    this.lastCtx?.onAnimationStateChange?.(true);
+    playTactileTone('dice', move.baseDice || 3);
+
+    const stepForward = () => {
+      if (!this._walkAnim) return;
+      const anim = this._walkAnim;
+      if (anim.stepIdx < anim.path.length) {
+        const nextTileId = anim.path[anim.stepIdx];
+        anim.phase = 'walking';
+        anim.currentPos = nextTileId;
+        anim.stepIdx += 1;
+        anim.visited.push(nextTileId);
+        if (nextTileId === 0) {
+          anim.passedStartBanner = true;
+          playTactileTone('start', anim.stepIdx);
+        } else {
+          playTactileTone('step', anim.stepIdx);
+        }
+        this._renderNow();
+        this._walkTimer = setTimeout(stepForward, 145);
+      } else {
+        anim.phase = 'landed';
+        anim.currentPos = anim.finalPos;
+        playTactileTone('land', anim.totalSteps);
+        this._renderNow();
+        this._walkTimer = setTimeout(() => {
+          this._clearWalkAnim(true);
+          this._renderNow();
+        }, 280);
+      }
+    };
+
+    this._walkTimer = setTimeout(stepForward, 260);
+  }
+
+  _getDisplayPos(player) {
+    if (this._walkAnim && this._walkAnim.side === player.side) {
+      return this._walkAnim.currentPos;
+    }
+    return player.pos;
+  }
+
   render(state, ctx = {}) {
+    const prevMoveSeq = this._seenMoveSeq;
     this.lastState = state;
     this.lastCtx = ctx;
+
+    const moveSeq = state.moveSeq || 0;
+    if (prevMoveSeq === null) {
+      this._seenMoveSeq = moveSeq;
+    } else if (moveSeq > prevMoveSeq) {
+      this._seenMoveSeq = moveSeq;
+      const allowAnim = ctx.motionMode !== 'reduced' && typeof window !== 'undefined' && typeof setTimeout === 'function';
+      if (allowAnim && state.lastMove && state.lastMove.kind === 'roll' && state.lastMove.steps > 0) {
+        this._startMoveAnimation(state.lastMove);
+      } else {
+        this._clearWalkAnim(true);
+      }
+    } else if (state.phase === 'pre_roll' && this._walkAnim && state.turn !== this._walkAnim.side) {
+      this._clearWalkAnim(true);
+    }
+
     this._syncBroadcastToast(state);
     this._renderNow();
   }
@@ -250,12 +438,24 @@ export class TaiwanMonopolyView {
   }
 
   _renderTilesHtml(state, activePlayer) {
+    const anim = this._walkAnim;
+    const activeDisplayPos = this._getDisplayPos(activePlayer);
     return state.tiles.map((t) => {
       const classes = ['tm-tile', t.edge];
       if (t.type === 'corner') classes.push(`corner-${t.corner}`);
       if (t.surge > 0) classes.push('surge-hot');
-      if (activePlayer.pos === t.id && !activePlayer.bankrupt) classes.push('active-tile');
+      if (activeDisplayPos === t.id && !activePlayer.bankrupt) classes.push('active-tile');
       if (t.mortgaged) classes.push('is-mortgaged');
+
+      if (anim) {
+        if (anim.phase === 'walking' && anim.currentPos === t.id) {
+          classes.push('is-walk-step');
+        } else if (anim.phase === 'landed' && anim.currentPos === t.id) {
+          classes.push('is-landed-pulse');
+        } else if (anim.visited?.includes(t.id) && anim.currentPos !== t.id) {
+          classes.push('is-walk-trail');
+        }
+      }
 
       const ownerObj = t.owner !== null && t.owner !== undefined ? state.players[t.owner] : null;
       if (ownerObj) classes.push('is-owned');
@@ -281,14 +481,20 @@ export class TaiwanMonopolyView {
         ? `<div class="tm-lv-pips">${Array.from({ length: t.lv }, () => `<span class="tm-lv-pip" style="background:${ownerObj.color};"></span>`).join('')}</div>`
         : '';
 
-      const here = state.players.filter((p) => !p.bankrupt && p.pos === t.id);
+      const here = state.players.filter((p) => !p.bankrupt && this._getDisplayPos(p) === t.id);
       if (here.length > 0) classes.push('has-tokens');
       if (here.length >= 3) classes.push('many-tokens');
       const tokensHtml = here.length > 0
-        ? `<div class="tm-tile-tokens">${here.map((p) => `<span class="tm-p-dot ${p.side === state.turn ? 'is-turn' : ''}" style="background:${p.color};" title="${esc(this._nameOf(p.side))}">${p.side + 1}</span>`).join('')}</div>`
+        ? `<div class="tm-tile-tokens">${here.map((p) => {
+          const isHopping = anim && anim.side === p.side && (anim.phase === 'walking' || anim.phase === 'landed');
+          return `<span class="tm-p-dot ${p.side === state.turn ? 'is-turn' : ''} ${isHopping ? 'is-hopping' : ''}" style="background:${p.color};" title="${esc(this._nameOf(p.side))}">${p.side + 1}</span>`;
+        }).join('')}</div>`
         : '';
 
       const badgesHtml = `${t.temple ? '<span class="tm-tile-temple" title="宮廟求籤站">⛩</span>' : ''}${t.mortgaged ? '<span class="tm-tile-lock" title="抵押中">抵</span>' : ''}`;
+      const startBonusPop = (t.id === 0 && anim?.passedStartBanner)
+        ? '<span class="tm-pass-start-pop">+300萬</span>'
+        : '';
 
       return `
         <button
@@ -301,6 +507,7 @@ export class TaiwanMonopolyView {
         >
           ${ownerObj ? `<span class="tm-edge-bar" style="background:${ownerObj.color};" title="地主：${esc(this._nameOf(ownerObj.side))}"></span>` : ''}
           ${badgesHtml}
+          ${startBonusPop}
           <span class="tm-tile-name">${esc(t.name)}</span>
           <span class="${priceCls}" data-tile-id="${t.id}">${esc(priceText)}</span>
           ${pipsHtml}
@@ -341,22 +548,25 @@ export class TaiwanMonopolyView {
       `)
       .join('');
 
-    // Layer 3 (TOPMOST): Player tokens
+    // Layer 3 (TOPMOST): Player tokens (using animated display position during step-by-step walk)
     const alive = state.players.filter((p) => !p.bankrupt);
+    const anim = this._walkAnim;
     const playersSvg = alive.map((p) => {
-      const tile = state.tiles[p.pos];
+      const dispPos = this._getDisplayPos(p);
+      const tile = state.tiles[dispPos];
       if (!tile || !tile.xy) return '';
-      const sameTile = alive.filter((other) => other.pos === p.pos);
+      const sameTile = alive.filter((other) => this._getDisplayPos(other) === dispPos);
       const idxOnTile = sameTile.findIndex((other) => other.side === p.side);
       const baseOff = tile.owner !== null && tile.owner !== undefined ? [-6.5, -6.5] : [0, 0];
       const spreadX = sameTile.length > 1 ? (idxOnTile - (sameTile.length - 1) / 2) * 8 : 0;
       const x = tile.xy[0] + baseOff[0] + spreadX;
       const y = tile.xy[1] + baseOff[1];
       const isTurn = p.side === activePlayer.side;
+      const isMoving = anim && anim.side === p.side;
       const r = isTurn ? 8.2 : 6.6;
       return `
-        <g transform="translate(${x}, ${y})" filter="${isTurn ? 'url(#tmActiveGlow)' : 'url(#tmPinShadow)'}">
-          ${isTurn ? '<circle cx="0" cy="0" r="13" fill="rgba(10,132,255,0.28)"/>' : ''}
+        <g class="tm-map-player-pin ${isMoving ? 'is-moving' : ''}" transform="translate(${x}, ${y})" filter="${isTurn ? 'url(#tmActiveGlow)' : 'url(#tmPinShadow)'}">
+          ${isTurn ? `<circle cx="0" cy="0" r="${isMoving ? 15.5 : 13}" fill="${isMoving ? 'rgba(250,204,21,0.34)' : 'rgba(10,132,255,0.28)'}"/>` : ''}
           <circle cx="0" cy="0" r="${r}" fill="${p.color}" stroke="#FFFFFF" stroke-width="${isTurn ? 2.1 : 1.6}"/>
           <text x="0" y="3.1" fill="#FFF" font-size="${isTurn ? 8.8 : 7.4}" font-weight="700" text-anchor="middle">${p.side + 1}</text>
         </g>
@@ -450,6 +660,46 @@ export class TaiwanMonopolyView {
       `;
     }
 
+    // Live Dice Reveal & Step-by-Step Walking Feedback Stage (both local & P2P)
+    if (this._walkAnim) {
+      const anim = this._walkAnim;
+      const walker = state.players[anim.side] || activePlayer;
+      const walkerName = this._nameOf(walker.side);
+      const curTile = state.tiles[anim.currentPos] || tile;
+      const totalPts = anim.baseDice + (anim.bonus || 0);
+      const diceLabel = anim.bonus > 0
+        ? `擲出 ${anim.baseDice} + ${anim.bonus}（東泉）= ${totalPts} 點`
+        : `擲出 ${anim.baseDice} 點`;
+      const pct = Math.round((anim.stepIdx / Math.max(1, anim.totalSteps)) * 100);
+      const statusLine = anim.phase === 'reveal'
+        ? `🎲 ${diceLabel}！準備出發…`
+        : (anim.phase === 'walking'
+          ? `🚶 前進中 ${anim.stepIdx} / ${anim.totalSteps} 步 → ${curTile.name}`
+          : `📍 抵達「${curTile.name}」！`);
+      return `
+        <div class="tm-stage-panel is-walking-stage">
+          <div class="tm-stage-header">
+            <div class="tm-stage-title">
+              <span class="tm-actor-dot" style="background:${walker.color};">${walker.side + 1}</span>
+              ${esc(walkerName)} · ${esc(diceLabel)}
+            </div>
+            ${stageRightBtns}
+          </div>
+          ${globalStripHtml}
+          <div class="tm-walk-feedback">
+            <div class="tm-dice-reveal-chip ${anim.phase === 'reveal' ? 'is-pop' : ''}">
+              ${renderDiceSvg(anim.baseDice, 46)}
+              <div class="tm-dice-reveal-meta">
+                <div class="tm-walk-status">${esc(statusLine)}</div>
+                <div class="tm-walk-bar"><span style="width:${pct}%;background:${walker.color};"></span></div>
+                ${anim.passedStartBanner ? '<div class="tm-walk-bonus-tag">💰 經過台北車站！政府普發 +300 萬</div>' : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     // Spec 5.1 Correction #1: Opponent Turn Live POV (when in P2P and it's opponent's turn)
     if (!canAct) {
       const ev = state.lastLocalEvent;
@@ -528,12 +778,13 @@ export class TaiwanMonopolyView {
         `;
       } else {
         const bonusNote = activePlayer.buffs?.diceBonus > 0 ? `（東泉辣椒醬加成 +${activePlayer.buffs.diceBonus}）` : '';
+        const shownFace = this.isRollingAnim ? this._diceFaceVal : state.lastDice;
         bodyHtml = `
           <div class="tm-dice-stage">
             <button type="button" class="tm-dice-btn ${this.isRollingAnim ? 'rolling' : ''}" data-tm-act="roll" aria-label="擲骰子" ${this.isRollingAnim || state.pendingTrade ? 'disabled' : ''}>
-              ${renderDiceSvg(state.lastDice)}
+              <span class="tm-dice-cube">${renderDiceSvg(shownFace, 46)}</span>
             </button>
-            <div class="tm-dice-hint">點擊骰子前進${esc(bonusNote)} · 隨時可點上方展開看盤</div>
+            <div class="tm-dice-hint">${this.isRollingAnim ? '🎲 骰子滾動中…' : `點擊骰子前進${esc(bonusNote)} · 隨時可點上方展開看盤`}</div>
           </div>
         `;
       }
@@ -595,15 +846,17 @@ export class TaiwanMonopolyView {
       } else if (tile.owner === activePlayer.side) {
         if (tile.mortgaged) {
           actionBtns.push(`<button type="button" class="tm-btn tm-btn-ghost" data-tm-open="mortgage">抵押中（點擊贖回）</button>`);
-        } else if (tile.lv < 4) {
+        } else if (tile.lv >= 4) {
+          actionBtns.push(`<button type="button" class="tm-btn tm-btn-ghost" disabled>已達頂規 Lv.4</button>`);
+        } else if (!state.allowMultiUpgrade && state.builtThisTurn) {
+          actionBtns.push(`<button type="button" class="tm-btn tm-btn-ghost" disabled title="標準規則每次踩到限建設／升級 1 次">本回合已建設 (Lv.${tile.lv})</button>`);
+        } else {
           const nextLv = tile.lv + 1;
           const upCost = getUpgradeCost(tile, nextLv);
           const canUp = activePlayer.cash >= upCost;
           actionBtns.push(
             `<button type="button" class="tm-btn tm-btn-primary" data-tm-act="upgrade" ${!canUp || lockedByTrade ? 'disabled' : ''}>升級 Lv.${nextLv} · ${fmtNum(upCost)}萬</button>`,
           );
-        } else {
-          actionBtns.push(`<button type="button" class="tm-btn tm-btn-ghost" disabled>已達頂規 Lv.4</button>`);
         }
       }
 
@@ -686,19 +939,35 @@ export class TaiwanMonopolyView {
         ? `目前回合資產（${myName} · 同機視角）`
         : `我的資產明細（${myName} · 僅自己可見）`);
 
+    const unrealizedMap = myPlayer.etfUnrealizedPnl || {};
+    const costBasisMap = myPlayer.etfCostBasis || {};
+    const realizedTotal = myPlayer.totalRealizedPnl ?? null;
+    const unrealizedTotal = myPlayer.totalUnrealizedPnl ?? null;
+
     const holdingsHtml = holdings === null
       ? '<div class="tm-muted-note">持股明細保密中（對局結束後公開）</div>'
-      : (heldEtfs.length > 0
-        ? heldEtfs.map((e) => {
-          const up = e.pct >= 0;
-          return `
-            <div class="tm-mini-row tm-num">
-              <span>${esc(e.code)} · ${holdings[e.code]} 張</span>
-              <span class="${up ? 'tm-up' : 'tm-down'} tm-fw600">${fmtPct(e.pct)}</span>
-            </div>
-          `;
-        }).join('')
-        : '<div class="tm-muted-note">目前空手（可隨時點擊展開買賣）</div>');
+      : `
+        ${heldEtfs.length > 0
+          ? heldEtfs.map((e) => {
+            const shares = holdings[e.code] || 0;
+            const unPnl = unrealizedMap[e.code] || 0;
+            const basis = costBasisMap[e.code] || 0;
+            const unPct = basis > 0 ? (unPnl / basis) * 100 : 0;
+            return `
+              <div class="tm-mini-row tm-num">
+                <span>${esc(e.code)} · ${shares} 張</span>
+                <span class="${pnlToneClass(unPnl)} tm-fw600">未實現 ${fmtPnl(unPnl)} (${fmtPct(unPct)})</span>
+              </div>
+            `;
+          }).join('')
+          : '<div class="tm-muted-note">目前空手（可隨時點擊展開買賣）</div>'}
+        ${realizedTotal !== null && (realizedTotal !== 0 || myPlayer.lastStockSale)
+          ? `<div class="tm-mini-row tm-num tm-realized-summary">
+              <span>已實現損益</span>
+              <span class="${pnlToneClass(realizedTotal)} tm-fw600">${fmtPnl(realizedTotal)}</span>
+            </div>`
+          : ''}
+      `;
 
     const propsHtml = myProps.length > 0
       ? myProps.map((t) => `
@@ -733,7 +1002,10 @@ export class TaiwanMonopolyView {
           </div>
           <div class="tm-divider"></div>
           <div class="tm-mini-list">
-            <div class="tm-mini-head">台股持股${myPlayer.stockValue !== null ? `（市值 ${fmtNum(myPlayer.stockValue)}萬）` : ''}</div>
+            <div class="tm-mini-head">
+              <span>台股持股${myPlayer.stockValue !== null ? `（市值 ${fmtNum(myPlayer.stockValue)}萬）` : ''}</span>
+              ${unrealizedTotal !== null && heldEtfs.length > 0 ? `<span class="tm-num ${pnlToneClass(unrealizedTotal)}">未實現 ${fmtPnl(unrealizedTotal)}</span>` : ''}
+            </div>
             ${holdingsHtml}
           </div>
           <div class="tm-divider"></div>
@@ -751,35 +1023,237 @@ export class TaiwanMonopolyView {
     `;
   }
 
+  _renderCandlestickChartHtml(state, myPlayer) {
+    const isTaiex = this.selectedChartCode === 'TAIEX';
+    const selectedEtf = isTaiex ? null : (state.etfs.find((e) => e.code === this.selectedChartCode) || state.etfs[0]);
+    const candles = isTaiex
+      ? (state.taiexHistory || [])
+      : (selectedEtf?.history || []);
+    const livePrice = isTaiex ? state.taiex : (selectedEtf?.price || 200);
+    const livePct = isTaiex ? state.taiexPct : (selectedEtf?.pct || 0);
+    const symbolLabel = isTaiex ? '加權指數 TAIEX' : `${selectedEtf.code} (${selectedEtf.multLabel})`;
+    const avgCost = (!isTaiex && myPlayer.etfHoldings?.[selectedEtf.code] > 0)
+      ? (myPlayer.etfAvgCost?.[selectedEtf.code] || 0)
+      : 0;
+
+    const tabs = [
+      { code: 'TAIEX', label: '加權指數', pct: state.taiexPct },
+      ...state.etfs.map((e) => ({ code: e.code, label: e.code, pct: e.pct })),
+    ];
+
+    const safeCandles = candles.length > 0
+      ? candles
+      : [{ round: 1, label: 'R1', open: livePrice, high: livePrice, low: livePrice, close: livePrice, pct: livePct }];
+
+    const activeIdx = (this.selectedCandleIdx !== null && this.selectedCandleIdx >= 0 && this.selectedCandleIdx < safeCandles.length)
+      ? this.selectedCandleIdx
+      : safeCandles.length - 1;
+    const focusCandle = safeCandles[activeIdx];
+
+    // Compute Y scale including avgCost if held
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const c of safeCandles) {
+      if (c.low < minY) minY = c.low;
+      if (c.high > maxY) maxY = c.high;
+    }
+    if (avgCost > 0) {
+      minY = Math.min(minY, avgCost);
+      maxY = Math.max(maxY, avgCost);
+    }
+    const rawSpan = Math.max(maxY - minY, isTaiex ? 400 : 12);
+    const pad = rawSpan * 0.14;
+    const loVal = Math.max(0, minY - pad);
+    const hiVal = maxY + pad;
+    const span = Math.max(1, hiVal - loVal);
+
+    const W = 460;
+    const H = 166;
+    const plotL = 10;
+    const plotR = 398;
+    const plotT = 12;
+    const plotB = 140;
+    const plotW = plotR - plotL;
+    const plotH = plotB - plotT;
+
+    const yOf = (val) => plotT + ((hiVal - val) / span) * plotH;
+    const count = safeCandles.length;
+    const slotW = plotW / Math.max(count, 8);
+    const barW = Math.max(5, Math.min(18, slotW * 0.6));
+    const startX = plotL + (plotW - count * slotW);
+
+    // 4 horizontal grid ticks
+    const gridTicks = [0, 0.333, 0.666, 1].map((t) => {
+      const val = hiVal - span * t;
+      const y = plotT + plotH * t;
+      return { val: Math.round(val), y: y.toFixed(1) };
+    });
+
+    // MA5 polyline
+    const ma5Points = safeCandles.map((_, idx) => {
+      const from = Math.max(0, idx - 4);
+      let sum = 0;
+      for (let j = from; j <= idx; j += 1) sum += safeCandles[j].close;
+      const ma = sum / (idx - from + 1);
+      const cx = startX + idx * slotW + slotW / 2;
+      return `${cx.toFixed(1)},${yOf(ma).toFixed(1)}`;
+    }).join(' ');
+
+    // Candles SVG
+    const candlesSvg = safeCandles.map((c, idx) => {
+      const cx = startX + idx * slotW + slotW / 2;
+      const isUp = c.close >= c.open;
+      const color = isUp ? '#ff453a' : '#22c55e';
+      const yHigh = yOf(c.high);
+      const yLow = yOf(c.low);
+      const yOpen = yOf(c.open);
+      const yClose = yOf(c.close);
+      const bodyTop = Math.min(yOpen, yClose);
+      const bodyH = Math.max(2.5, Math.abs(yClose - yOpen));
+      const isSelected = idx === activeIdx;
+      const showLabel = idx === 0 || idx === count - 1 || idx % Math.max(1, Math.ceil(count / 6)) === 0;
+      return `
+        <g class="tm-candle-hit ${isSelected ? 'is-selected' : ''}" data-tm-candle-idx="${idx}">
+          <rect x="${(cx - slotW / 2).toFixed(1)}" y="${plotT}" width="${slotW.toFixed(1)}" height="${plotH}" fill="${isSelected ? 'rgba(148,163,184,0.12)' : 'transparent'}"/>
+          <line x1="${cx.toFixed(1)}" y1="${yHigh.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yLow.toFixed(1)}" stroke="${color}" stroke-width="1.4"/>
+          <rect x="${(cx - barW / 2).toFixed(1)}" y="${bodyTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${bodyH.toFixed(1)}" rx="1.2" fill="${color}" stroke="${isSelected ? '#ffffff' : color}" stroke-width="${isSelected ? '1.1' : '0.6'}"/>
+          ${showLabel ? `<text x="${cx.toFixed(1)}" y="156" text-anchor="middle" font-size="9" fill="var(--tm-text-muted)">${esc(c.label || `R${c.round}`)}</text>` : ''}
+        </g>
+      `;
+    }).join('');
+
+    const liveY = yOf(livePrice);
+    const liveColor = livePct >= 0 ? '#ff453a' : '#22c55e';
+    const avgCostY = avgCost > 0 ? yOf(avgCost) : null;
+
+    return `
+      <div class="tm-kline-card">
+        <div class="tm-kline-tabs" role="tablist" aria-label="切換台股 K 線標的">
+          ${tabs.map((tab) => {
+            const active = tab.code === this.selectedChartCode;
+            const up = tab.pct >= 0;
+            return `
+              <button type="button" role="tab" aria-selected="${active ? 'true' : 'false'}" class="tm-kline-tab ${active ? 'active' : ''}" data-tm-chart="${esc(tab.code)}">
+                <span>${esc(tab.label)}</span>
+                <span class="tm-num ${up ? 'tm-up' : 'tm-down'}">${fmtPct(tab.pct)}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="tm-kline-ohlc tm-num">
+          <div class="tm-kline-ohlc-left">
+            <strong>${esc(symbolLabel)}</strong>
+            <span class="tm-kline-badge">${esc(focusCandle.label || `R${focusCandle.round}`)}</span>
+            <span>開 ${fmtNum(focusCandle.open)}</span>
+            <span class="tm-up">高 ${fmtNum(focusCandle.high)}</span>
+            <span class="tm-down">低 ${fmtNum(focusCandle.low)}</span>
+            <span class="${focusCandle.close >= focusCandle.open ? 'tm-up' : 'tm-down'}">收 ${fmtNum(focusCandle.close)}</span>
+          </div>
+          <div class="tm-kline-legend">
+            <span class="tm-up">■紅漲</span>
+            <span class="tm-down">■綠跌</span>
+            <span class="tm-ma5-lbl">─MA5</span>
+            ${avgCost > 0 ? `<span class="tm-cost-lbl">┄均價 ${fmtNum(avgCost)}</span>` : ''}
+          </div>
+        </div>
+
+        <svg class="tm-kline-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(symbolLabel)} 蠟燭線走勢圖">
+          ${gridTicks.map((g) => `
+            <line x1="${plotL}" y1="${g.y}" x2="${plotR}" y2="${g.y}" stroke="var(--tm-border)" stroke-width="0.8" stroke-dasharray="3 3"/>
+            <text x="${plotR + 5}" y="${Number(g.y) + 3}" font-size="9" fill="var(--tm-text-muted)" class="tm-num">${fmtNum(g.val)}</text>
+          `).join('')}
+          ${avgCostY !== null ? `
+            <line x1="${plotL}" y1="${avgCostY.toFixed(1)}" x2="${plotR}" y2="${avgCostY.toFixed(1)}" stroke="#38bdf8" stroke-width="1.2" stroke-dasharray="4 3"/>
+          ` : ''}
+          <line x1="${plotL}" y1="${liveY.toFixed(1)}" x2="${plotR}" y2="${liveY.toFixed(1)}" stroke="${liveColor}" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="2 2"/>
+          <polyline points="${ma5Points}" fill="none" stroke="#f59e0b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.88"/>
+          ${candlesSvg}
+          <g transform="translate(${plotR + 2}, ${Math.max(8, Math.min(plotB - 8, liveY))})">
+            <rect x="0" y="-8" width="56" height="16" rx="4" fill="${liveColor}"/>
+            <text x="28" y="3.2" text-anchor="middle" font-size="9" font-weight="800" fill="#ffffff" class="tm-num">${fmtNum(livePrice)}</text>
+          </g>
+        </svg>
+      </div>
+    `;
+  }
+
   _renderModalHtml(state, ctx, myPlayer, isSpectator, canAct) {
     if (!this.openModalId) return '';
 
     let title = '';
     let subtitle = '';
     let bodyHtml = '';
+    let sheetClass = '';
 
     if (this.openModalId === 'stock') {
-      title = '📈 台股看盤與下單';
-      subtitle = `加權指數 ${fmtNum(state.taiex)} (${fmtPct(state.taiexPct)}) · 僅自己可見倉位`;
+      sheetClass = 'is-stock-modal';
+      title = '📈 台股 K 線看盤與下單';
+      subtitle = `加權指數 ${fmtNum(state.taiex)} (${fmtPct(state.taiexPct)}) · 點擊標的或 K 棒查看走勢`;
       const canTradeNow = canAct && !isSpectator && !state.pendingTrade && state.winner === null;
       const holdings = myPlayer.etfHoldings || {};
+      const costBasis = myPlayer.etfCostBasis || {};
+      const unrealizedMap = myPlayer.etfUnrealizedPnl || {};
+      const realizedMap = myPlayer.etfRealizedPnl || {};
+      const avgCostMap = myPlayer.etfAvgCost || {};
+      const totalUnrealized = myPlayer.totalUnrealizedPnl || 0;
+      const totalRealized = myPlayer.totalRealizedPnl || 0;
+      const lastSale = myPlayer.lastStockSale;
+
+      const lastSaleBanner = lastSale
+        ? `
+          <div class="tm-sale-banner ${lastSale.realizedPnl >= 0 ? 'is-gain' : 'is-loss'} tm-num">
+            <span>🧾 最近賣出 <strong>${esc(lastSale.code)} ×${lastSale.qty}張</strong>（賣價 ${fmtNum(lastSale.price)}萬 / 均價 ${fmtNum(lastSale.avgCost)}萬）</span>
+            <strong class="${pnlToneClass(lastSale.realizedPnl)}">已實現損益 ${fmtPnl(lastSale.realizedPnl)}</strong>
+          </div>
+        `
+        : '';
+
       bodyHtml = `
-        <div class="tm-modal-stat-bar">
-          <span>可用現金</span>
-          <strong class="tm-num">${fmtNum(myPlayer.cash)} 萬</strong>
+        ${this._renderCandlestickChartHtml(state, myPlayer)}
+        <div class="tm-modal-stat-grid tm-num">
+          <div class="tm-stat-cell">
+            <span>可用現金</span>
+            <strong>${fmtNum(myPlayer.cash)} 萬</strong>
+          </div>
+          <div class="tm-stat-cell">
+            <span>未實現損益</span>
+            <strong class="${pnlToneClass(totalUnrealized)}">${fmtPnl(totalUnrealized)}</strong>
+          </div>
+          <div class="tm-stat-cell">
+            <span>累計已實現損益</span>
+            <strong class="${pnlToneClass(totalRealized)}">${fmtPnl(totalRealized)}</strong>
+          </div>
         </div>
-        ${!canTradeNow ? '<div class="tm-modal-note">僅限輪到自己的回合才能買賣下單（可先閱覽行情）。</div>' : ''}
+        ${lastSaleBanner}
+        ${!canTradeNow ? '<div class="tm-modal-note">僅限輪到自己的回合才能買賣下單（可隨時切換上方 K 線閱覽行情）。</div>' : ''}
         ${state.etfs.map((e) => {
           const shares = holdings[e.code] || 0;
+          const basis = costBasis[e.code] || 0;
+          const avgCost = avgCostMap[e.code] || 0;
+          const unrealized = unrealizedMap[e.code] || 0;
+          const unrealizedPct = basis > 0 ? (unrealized / basis) * 100 : 0;
+          const realized = realizedMap[e.code] || 0;
           const up = e.pct >= 0;
+          const isChartSelected = this.selectedChartCode === e.code;
           return `
-            <div class="tm-etf-row">
-              <div>
-                <div class="tm-etf-title">${esc(e.code)} <span class="tm-etf-mult">(${esc(e.multLabel)})</span></div>
-                <div class="tm-num tm-etf-price ${up ? 'tm-up' : 'tm-down'}">${fmtNum(e.price)}萬/張 · ${fmtPct(e.pct)}</div>
+            <div class="tm-etf-row ${isChartSelected ? 'is-chart-active' : ''}">
+              <div class="tm-etf-info" data-tm-chart="${esc(e.code)}" role="button" tabindex="0" title="點擊切換 ${esc(e.code)} K線圖">
+                <div class="tm-etf-title">
+                  ${esc(e.code)} <span class="tm-etf-mult">(${esc(e.multLabel)})</span>
+                  <span class="tm-num tm-etf-price-inline ${up ? 'tm-up' : 'tm-down'}">${fmtNum(e.price)}萬 ${fmtPct(e.pct)}</span>
+                </div>
                 <div class="tm-etf-desc">${esc(e.desc)}</div>
+                <div class="tm-etf-pnl-strip tm-num">
+                  ${shares > 0
+                    ? `<span class="tm-pnl-chip">持有 ${shares}張 · 均價 ${fmtNum(avgCost)}萬</span>
+                       <span class="tm-pnl-chip ${pnlToneClass(unrealized)}">未實現 ${fmtPnl(unrealized)} (${fmtPct(unrealizedPct)})</span>`
+                    : '<span class="tm-pnl-chip is-muted">尚未持有</span>'}
+                  ${realized !== 0
+                    ? `<span class="tm-pnl-chip ${pnlToneClass(realized)}">已實現 ${fmtPnl(realized)}</span>`
+                    : ''}
+                </div>
               </div>
-              <div class="tm-num tm-etf-shares">${shares} 張</div>
               <div class="tm-qty-ctrl">
                 <button type="button" class="tm-qty-btn" data-tm-stock="${esc(e.code)}" data-tm-delta="-5" ${!canTradeNow || shares < 5 ? 'disabled' : ''}>-5</button>
                 <button type="button" class="tm-qty-btn" data-tm-stock="${esc(e.code)}" data-tm-delta="-1" ${!canTradeNow || shares < 1 ? 'disabled' : ''}>-1</button>
@@ -943,7 +1417,7 @@ export class TaiwanMonopolyView {
 
     return `
       <div class="tm-modal-backdrop open" data-tm-backdrop="1" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-        <div class="tm-modal-sheet">
+        <div class="tm-modal-sheet ${sheetClass}">
           <div class="tm-modal-head">
             <div>
               <div class="tm-modal-title">${esc(title)}</div>
@@ -1005,8 +1479,25 @@ export class TaiwanMonopolyView {
       return;
     }
 
+    const chartBtn = target.closest?.('[data-tm-chart]');
+    if (chartBtn) {
+      this.selectedChartCode = chartBtn.dataset.tmChart;
+      this.selectedCandleIdx = null;
+      this._renderNow();
+      return;
+    }
+
+    const candleHit = target.closest?.('[data-tm-candle-idx]');
+    if (candleHit) {
+      this.selectedCandleIdx = Number(candleHit.dataset.tmCandleIdx);
+      this._renderNow();
+      return;
+    }
+
     const stockBtn = target.closest?.('[data-tm-stock]');
     if (stockBtn) {
+      this.selectedChartCode = stockBtn.dataset.tmStock;
+      this.selectedCandleIdx = null;
       this.lastCtx.dispatch?.({
         type: 'tradeStock',
         code: stockBtn.dataset.tmStock,
@@ -1088,19 +1579,38 @@ export class TaiwanMonopolyView {
     const act = actBtn.dataset.tmAct;
 
     if (act === 'roll') {
-      if (this.isRollingAnim) return;
+      if (this.isRollingAnim || this._walkAnim) return;
+      unlockAudioContext();
       if (this.lastCtx.motionMode === 'reduced' || typeof window === 'undefined') {
         this.lastCtx.dispatch?.({ type: 'roll' });
         return;
       }
       this.isRollingAnim = true;
       this.lastCtx.onAnimationStateChange?.(true);
+      let tick = 0;
+      const faces = [1, 4, 2, 6, 3, 5];
+      this._diceFaceVal = faces[0];
+      playTactileTone('dice', 0);
       this._renderNow();
+      if (this._rollCycleTimer) clearInterval(this._rollCycleTimer);
+      this._rollCycleTimer = setInterval(() => {
+        tick += 1;
+        this._diceFaceVal = faces[(tick + Math.floor(Math.random() * 5)) % faces.length];
+        playTactileTone('dice', tick);
+        const cubeEl = this.mount?.querySelector?.('.tm-dice-cube');
+        if (cubeEl) cubeEl.innerHTML = renderDiceSvg(this._diceFaceVal, 46);
+      }, 65);
       this._rollTimer = setTimeout(() => {
+        if (this._rollCycleTimer) {
+          clearInterval(this._rollCycleTimer);
+          this._rollCycleTimer = null;
+        }
         this.isRollingAnim = false;
-        this.lastCtx.onAnimationStateChange?.(false);
-        this.lastCtx.dispatch?.({ type: 'roll' });
-      }, 380);
+        const res = this.lastCtx.dispatch?.({ type: 'roll' });
+        if (!res?.ok && !this._walkAnim) {
+          this.lastCtx.onAnimationStateChange?.(false);
+        }
+      }, 390);
     } else if (act === 'buy') {
       this.lastCtx.dispatch?.({ type: 'buy' });
     } else if (act === 'upgrade') {
@@ -1134,6 +1644,8 @@ export class TaiwanMonopolyView {
     if (this._surgeTimer) clearInterval(this._surgeTimer);
     if (this._toastTimer) clearTimeout(this._toastTimer);
     if (this._rollTimer) clearTimeout(this._rollTimer);
+    if (this._rollCycleTimer) clearInterval(this._rollCycleTimer);
+    if (this._walkTimer) clearTimeout(this._walkTimer);
     if (this.mount && typeof this.mount.removeEventListener === 'function') {
       this.mount.removeEventListener('click', this._onClick);
       this.mount.removeEventListener('input', this._onInput);

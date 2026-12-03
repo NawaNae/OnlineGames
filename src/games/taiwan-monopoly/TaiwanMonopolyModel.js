@@ -18,6 +18,7 @@ import {
   TM_TILES,
   TM_GLOBAL_EVENTS,
   TM_LOCAL_EVENTS,
+  TM_TILE_EVENTS,
   getLivePrice,
   getUpgradeCost,
   getBaseToll,
@@ -26,6 +27,96 @@ import {
 } from './TaiwanMonopolyData.js';
 
 const MAX_LOGS = 80;
+const MAX_CANDLES = 24;
+const PRE_GAME_BARS = 7;
+
+function createZeroEtfMap() {
+  return { '0050': 0, '正2': 0, '反1': 0, '反2': 0 };
+}
+
+function hashUnit(seed, salt) {
+  let h = (Number(seed) ^ Number(salt) ^ 0x9e3779b9) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function makeCandle({ round, label, open, close, seed, salt, minVal = 10 }) {
+  const hiBody = Math.max(open, close);
+  const loBody = Math.min(open, close);
+  const body = Math.abs(close - open);
+  const baseUnit = Math.max(1, Math.round(open * 0.012));
+  const upSpread = Math.max(baseUnit, Math.round(body * (0.25 + hashUnit(seed, salt * 3 + 1) * 0.65) + open * 0.008 * hashUnit(seed, salt * 3 + 2)));
+  const dnSpread = Math.max(baseUnit, Math.round(body * (0.25 + hashUnit(seed, salt * 5 + 3) * 0.65) + open * 0.008 * hashUnit(seed, salt * 5 + 4)));
+  const high = Math.max(hiBody, Math.round(hiBody + upSpread));
+  const low = Math.max(minVal, Math.min(loBody, Math.round(loBody - dnSpread)));
+  const pct = open > 0 ? roundTo(((close - open) / open) * 100, 1) : 0;
+  return {
+    round,
+    label: label || (round > 0 ? `R${round}` : `前${Math.abs(round)}`),
+    open: Math.round(open),
+    high,
+    low,
+    close: Math.round(close),
+    pct,
+  };
+}
+
+function buildInitialMarketHistories(seed) {
+  const rng = createPRNG(((Number(seed) || 1) ^ 0x5f3759df) >>> 0);
+  // Generate 7 pre-game historical TAIEX moves that end cleanly at TM_INITIAL_TAIEX (20,000)
+  const rawMoves = [];
+  for (let i = 0; i < PRE_GAME_BARS; i += 1) {
+    const r = rng();
+    const move = r < 0.56 ? (0.008 + rng() * 0.032) : -(0.008 + rng() * 0.034);
+    rawMoves.push(move);
+  }
+  const taiexCloses = new Array(PRE_GAME_BARS + 1);
+  taiexCloses[PRE_GAME_BARS] = TM_INITIAL_TAIEX;
+  for (let i = PRE_GAME_BARS - 1; i >= 0; i -= 1) {
+    taiexCloses[i] = Math.max(8000, Math.round(taiexCloses[i + 1] / (1 + rawMoves[i])));
+  }
+
+  const taiexHistory = [];
+  for (let i = 0; i < PRE_GAME_BARS; i += 1) {
+    const barNum = i - PRE_GAME_BARS; // -7 .. -1
+    taiexHistory.push(makeCandle({
+      round: barNum,
+      label: `前${PRE_GAME_BARS - i}`,
+      open: taiexCloses[i],
+      close: taiexCloses[i + 1],
+      seed,
+      salt: 100 + i,
+      minVal: 4000,
+    }));
+  }
+
+  const etfHistories = {};
+  TM_ETFS.forEach((def, eIdx) => {
+    const closes = new Array(PRE_GAME_BARS + 1);
+    closes[PRE_GAME_BARS] = def.basePrice;
+    for (let i = PRE_GAME_BARS - 1; i >= 0; i -= 1) {
+      const m = clamp(rawMoves[i] * def.mult - def.decay, -0.35, 0.35);
+      closes[i] = Math.max(20, Math.round(closes[i + 1] / (1 + m)));
+    }
+    const list = [];
+    for (let i = 0; i < PRE_GAME_BARS; i += 1) {
+      const barNum = i - PRE_GAME_BARS;
+      list.push(makeCandle({
+        round: barNum,
+        label: `前${PRE_GAME_BARS - i}`,
+        open: closes[i],
+        close: closes[i + 1],
+        seed,
+        salt: 300 + eIdx * 50 + i,
+        minVal: 10,
+      }));
+    }
+    etfHistories[def.code] = list;
+  });
+
+  return { taiexHistory, etfHistories };
+}
 
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
@@ -49,7 +140,7 @@ function createInitialTiles() {
   }));
 }
 
-function createInitialEtfs() {
+function createInitialEtfs(etfHistories = null) {
   return TM_ETFS.map((e) => ({
     code: e.code,
     label: e.label,
@@ -59,6 +150,7 @@ function createInitialEtfs() {
     desc: e.desc,
     price: e.basePrice,
     pct: 0,
+    history: etfHistories?.[e.code] ? etfHistories[e.code].map((c) => ({ ...c })) : [],
   }));
 }
 
@@ -68,7 +160,10 @@ function createInitialPlayer(side) {
     color: TM_PLAYER_COLORS[side % TM_PLAYER_COLORS.length],
     pos: 0,
     cash: TM_INITIAL_CASH,
-    etfHoldings: { '0050': 0, '正2': 0, '反1': 0, '反2': 0 },
+    etfHoldings: createZeroEtfMap(),
+    etfCostBasis: createZeroEtfMap(),
+    etfRealizedPnl: createZeroEtfMap(),
+    lastStockSale: null,
     bankrupt: false,
     hospitalTurns: 0,
     skipTurns: 0,
@@ -123,6 +218,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     const rawRounds = Number(options.maxRounds ?? this.maxRounds ?? 25);
     // 0 = unlimited rounds (pure bankruptcy survival mode)
     this.maxRounds = Number.isInteger(rawRounds) && rawRounds >= 0 && rawRounds <= 50 ? rawRounds : 25;
+    this.allowMultiUpgrade = Boolean(options.allowMultiUpgrade ?? this.allowMultiUpgrade ?? false);
 
     this._initRng(options.seed ?? Date.now(), 0);
 
@@ -139,15 +235,22 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     this.housingPct = 0;
     this.globalDoubleZone = null;
 
+    const initHist = buildInitialMarketHistories(this.seed);
+    this.taiexHistory = initHist.taiexHistory;
+
     this.tiles = createInitialTiles();
-    this.etfs = createInitialEtfs();
+    this.etfs = createInitialEtfs(initHist.etfHistories);
     this.players = Array.from({ length: this.playerCount }, (_, i) => createInitialPlayer(i));
 
     this.lastDice = 5;
     this.lastDiceBonus = 0;
+    this.moveSeq = 0;
+    this.lastMove = null; // { seq, side, fromPos, toPos, finalPos, steps, baseDice, bonus, passedStart, kind }
+    this.stockSaleSeq = 0;
     this.pendingToll = null; // { tileId, toSide, amount }
     this.pendingTrade = null; // { fromSide, toSide, tileId, direction: 'buy'|'sell', price }
     this.mustResolveDebt = false;
+    this.builtThisTurn = false;
     this.templeUsed = false;
     this.restLotteryUsed = false;
     this.transitUsed = false;
@@ -174,7 +277,8 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     this.lastBroadcast = null; // { seq, side, text, tone }
     this.logs = [];
     const modeLabel = this.maxRounds === 0 ? '破產淘汰制（無限回合）' : `${this.maxRounds} 回合制`;
-    this._recordLog(`【開局】環島置產與台股大戰開跑！（${this.playerCount} 人 · ${modeLabel} · 起始現金 3,000 萬）`);
+    const buildRuleLabel = this.allowMultiUpgrade ? '可連升' : '標準單次升級';
+    this._recordLog(`【開局】環島置產與台股大戰開跑！（${this.playerCount} 人 · ${modeLabel} · ${buildRuleLabel} · 起始現金 3,000 萬）`);
   }
 
   _recordLog(text) {
@@ -260,7 +364,8 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     if (!p || p.bankrupt) return;
     p.bankrupt = true;
     p.cash = 0;
-    p.etfHoldings = { '0050': 0, '正2': 0, '反1': 0, '反2': 0 };
+    p.etfHoldings = createZeroEtfMap();
+    p.etfCostBasis = createZeroEtfMap();
     p.hospitalTurns = 0;
     p.skipTurns = 0;
 
@@ -462,7 +567,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
   }
 
   _triggerLocalEvent(player, tile) {
-    const pool = TM_LOCAL_EVENTS[tile.region] || TM_LOCAL_EVENTS.north;
+    const pool = TM_TILE_EVENTS[tile.id] || TM_LOCAL_EVENTS[tile.region] || TM_LOCAL_EVENTS.north;
     const roll = this._rand();
     const lucky = player.buffs.survivorLuck > 0;
 
@@ -637,6 +742,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     this.phase = 'pre_roll';
     this.pendingToll = null;
     this.pendingTrade = null;
+    this.builtThisTurn = false;
     this.templeUsed = false;
     this.restLotteryUsed = false;
     this.transitUsed = false;
@@ -759,18 +865,45 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     this.housingMult = roundTo(clamp(this.housingMult * (1 + hDelta), TM_HOUSING_MIN, TM_HOUSING_MAX), 2);
     this.housingPct = roundTo(((this.housingMult - prevHousing) / prevHousing) * 100, 1);
 
-    // 5. Apply TAIEX & ETF prices + check >30% stock crash survivor buff
+    // 5. Apply TAIEX & ETF prices + append OHLC candles + check >30% stock crash survivor buff
     const prevStockVals = this.players.map((p) => this._getStockValue(p));
     const clampedSDelta = clamp(sDelta, -0.35, 0.30);
+    const prevTaiex = this.taiex;
     this.taiex = Math.max(4000, Math.round(this.taiex * (1 + clampedSDelta)));
     this.taiexPct = roundTo(clampedSDelta * 100, 1);
 
-    for (const etf of this.etfs) {
+    this.taiexHistory.push(makeCandle({
+      round: this.round,
+      label: `R${this.round}`,
+      open: prevTaiex,
+      close: this.taiex,
+      seed: this.seed,
+      salt: 1000 + this.round * 17,
+      minVal: 4000,
+    }));
+    if (this.taiexHistory.length > MAX_CANDLES) {
+      this.taiexHistory.splice(0, this.taiexHistory.length - MAX_CANDLES);
+    }
+
+    this.etfs.forEach((etf, eIdx) => {
       const etfChange = clamp(clampedSDelta * etf.mult - etf.decay, -0.65, 0.65);
       const prevPrice = etf.price;
       etf.price = Math.max(10, Math.round(etf.price * (1 + etfChange)));
       etf.pct = roundTo(((etf.price - prevPrice) / prevPrice) * 100, 1);
-    }
+      if (!Array.isArray(etf.history)) etf.history = [];
+      etf.history.push(makeCandle({
+        round: this.round,
+        label: `R${this.round}`,
+        open: prevPrice,
+        close: etf.price,
+        seed: this.seed,
+        salt: 2000 + this.round * 31 + eIdx * 7,
+        minVal: 10,
+      }));
+      if (etf.history.length > MAX_CANDLES) {
+        etf.history.splice(0, etf.history.length - MAX_CANDLES);
+      }
+    });
 
     // 6. 0050 Dividend every 3 rounds (2%)
     const isDividendRound = this.round % 3 === 0;
@@ -963,6 +1096,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     player.pos = nextPos;
 
     this.phase = 'post_roll';
+    this.builtThisTurn = false;
     this.templeUsed = false;
     this.restLotteryUsed = false;
     this.transitUsed = false;
@@ -972,6 +1106,20 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       skipLocalEvent: Boolean(action.skipLocalEvent),
       dice: totalSteps,
     });
+
+    this.moveSeq += 1;
+    this.lastMove = {
+      seq: this.moveSeq,
+      side: player.side,
+      fromPos: prevPos,
+      toPos: nextPos,
+      finalPos: player.pos,
+      steps: totalSteps,
+      baseDice: baseRoll,
+      bonus,
+      passedStart,
+      kind: 'roll',
+    };
 
     if (player.bankrupt && this.winner === null) {
       this._advanceToNextTurn();
@@ -1036,6 +1184,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     tile.lv = 0; // Spec 5.1 correction #3: empty land starts at Lv.0 (5% toll)
     tile.mortgaged = false;
     tile.mortgageLoan = 0;
+    this.builtThisTurn = true;
 
     this._emitBroadcast(
       player.side,
@@ -1048,6 +1197,9 @@ export class TaiwanMonopolyModel extends BaseGameModel {
   _actionUpgrade(player) {
     if (this.phase !== 'post_roll') return { ok: false, error: '請先擲骰子' };
     if (this.pendingToll) return { ok: false, error: '請先支付過路費' };
+    if (!this.allowMultiUpgrade && this.builtThisTurn) {
+      return { ok: false, error: '標準規則每次踩到限建設／升級 1 次（須下次抵達再加蓋）' };
+    }
     const tile = this.tiles[player.pos];
     if (!tile || tile.type === 'corner' || tile.owner !== player.side) {
       return { ok: false, error: '僅可升級目前停留的己方車站' };
@@ -1061,6 +1213,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
 
     player.cash -= cost;
     tile.lv = nextLv;
+    this.builtThisTurn = true;
     const bName = getBuildingName(tile.zone, nextLv);
     this._emitBroadcast(
       player.side,
@@ -1213,9 +1366,11 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     const fee = useFree ? 0 : TM_TRANSIT_FEE;
     if (player.cash < fee) return { ok: false, error: `車票／機票費不足 ${TM_TRANSIT_FEE} 萬` };
 
+    const fromPos = player.pos;
     player.cash -= fee;
     if (useFree) player.buffs.freeTicket -= 1;
     this.transitUsed = true;
+    this.builtThisTurn = false;
     player.pos = targetId;
 
     const targetTile = this.tiles[targetId];
@@ -1231,6 +1386,19 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       skipLocalEvent: Boolean(action.skipLocalEvent),
       dice: null,
     });
+    this.moveSeq += 1;
+    this.lastMove = {
+      seq: this.moveSeq,
+      side: player.side,
+      fromPos,
+      toPos: targetId,
+      finalPos: player.pos,
+      steps: 0,
+      baseDice: 0,
+      bonus: 0,
+      passedStart: false,
+      kind: 'transit',
+    };
     return { ok: true, pos: targetId };
   }
 
@@ -1241,24 +1409,47 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     const etf = this.etfs.find((e) => e.code === code);
     if (!etf) return { ok: false, error: '找不到指定台股 ETF' };
 
+    if (!player.etfCostBasis) player.etfCostBasis = createZeroEtfMap();
+    if (!player.etfRealizedPnl) player.etfRealizedPnl = createZeroEtfMap();
+
     if (delta > 0) {
       if (this.mustResolveDebt || player.cash < 0) return { ok: false, error: '現金不足，請先補齊負債' };
       const cost = etf.price * delta;
       if (player.cash < cost) return { ok: false, error: `現金不足（買進 ${delta} 張需 ${cost.toLocaleString()} 萬）` };
       player.cash -= cost;
       player.etfHoldings[code] = (player.etfHoldings[code] || 0) + delta;
+      player.etfCostBasis[code] = (player.etfCostBasis[code] || 0) + cost;
       this._recordLog(`【第${this.round}輪】📈 ${player.side + 1} 號玩家調整了台股部位（持股保密）。`);
+      return { ok: true, cost };
     } else {
       const sellQty = Math.abs(delta);
       const held = player.etfHoldings[code] || 0;
       if (held < sellQty) return { ok: false, error: `持有張數不足（目前僅 ${held} 張）` };
+      const prevBasis = player.etfCostBasis[code] || 0;
+      const avgCost = held > 0 ? prevBasis / held : etf.price;
+      const costRemoved = sellQty === held ? prevBasis : Math.round(avgCost * sellQty);
       const proceeds = etf.price * sellQty;
+      const realizedPnl = proceeds - costRemoved;
+
       player.etfHoldings[code] = held - sellQty;
+      player.etfCostBasis[code] = Math.max(0, prevBasis - costRemoved);
+      player.etfRealizedPnl[code] = (player.etfRealizedPnl[code] || 0) + realizedPnl;
       player.cash += proceeds;
+      this.stockSaleSeq += 1;
+      player.lastStockSale = {
+        seq: this.stockSaleSeq,
+        code,
+        qty: sellQty,
+        price: etf.price,
+        avgCost: roundTo(avgCost, 1),
+        proceeds,
+        realizedPnl,
+        round: this.round,
+      };
       this._recordLog(`【第${this.round}輪】📉 ${player.side + 1} 號玩家出脫了部分台股部位（持股保密）。`);
       if (player.cash >= 0) this.mustResolveDebt = false;
+      return { ok: true, proceeds, realizedPnl, avgCost: roundTo(avgCost, 1) };
     }
-    return { ok: true };
   }
 
   _actionMortgage(player, tileId) {
@@ -1398,6 +1589,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     if (this.extraRollThisTurn) {
       this.extraRollThisTurn = false;
       this.phase = 'pre_roll';
+      this.builtThisTurn = false;
       this.templeUsed = false;
       this.restLotteryUsed = false;
       this.transitUsed = false;
@@ -1430,9 +1622,34 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       const debt = this._getMortgageDebt(p.side);
       const propertyCount = this.tiles.filter((t) => t.owner === p.side).length;
       const netWorth = p.bankrupt ? 0 : (p.cash + propertyValue + stockValue - debt);
+
+      const etfCostBasis = { ...createZeroEtfMap(), ...(p.etfCostBasis || {}) };
+      const etfRealizedPnl = { ...createZeroEtfMap(), ...(p.etfRealizedPnl || {}) };
+      const etfUnrealizedPnl = createZeroEtfMap();
+      const etfAvgCost = createZeroEtfMap();
+      let totalUnrealizedPnl = 0;
+      let totalRealizedPnl = 0;
+
+      for (const etf of this.etfs) {
+        const shares = p.etfHoldings[etf.code] || 0;
+        const cost = etfCostBasis[etf.code] || 0;
+        const unrealized = shares > 0 ? Math.round(shares * etf.price - cost) : 0;
+        etfUnrealizedPnl[etf.code] = unrealized;
+        etfAvgCost[etf.code] = shares > 0 ? roundTo(cost / shares, 1) : 0;
+        totalUnrealizedPnl += unrealized;
+        totalRealizedPnl += etfRealizedPnl[etf.code] || 0;
+      }
+
       return {
         ...p,
         etfHoldings: { ...p.etfHoldings },
+        etfCostBasis,
+        etfRealizedPnl,
+        etfUnrealizedPnl,
+        etfAvgCost,
+        totalUnrealizedPnl,
+        totalRealizedPnl,
+        lastStockSale: p.lastStockSale ? { ...p.lastStockSale } : null,
         buffs: { ...p.buffs },
         debuffs: { ...p.debuffs },
         stockValue,
@@ -1447,6 +1664,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       gameId: this.gameId,
       playerCount: this.playerCount,
       maxRounds: this.maxRounds,
+      allowMultiUpgrade: this.allowMultiUpgrade,
       round: this.round,
       turn: this.turn,
       phase: this.phase,
@@ -1455,6 +1673,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       resignedSides: [...this.resignedSides],
       taiex: this.taiex,
       taiexPct: this.taiexPct,
+      taiexHistory: this.taiexHistory.map((c) => ({ ...c })),
       housingMult: this.housingMult,
       housingPct: this.housingPct,
       globalDoubleZone: this.globalDoubleZone,
@@ -1464,14 +1683,20 @@ export class TaiwanMonopolyModel extends BaseGameModel {
         risks: [...t.risks],
         livePrice: getLivePrice(t, this.housingMult),
       })),
-      etfs: this.etfs.map((e) => ({ ...e })),
+      etfs: this.etfs.map((e) => ({
+        ...e,
+        history: Array.isArray(e.history) ? e.history.map((c) => ({ ...c })) : [],
+      })),
       players: playersView,
       netWorths: playersView.map((p) => p.netWorth),
       lastDice: this.lastDice,
       lastDiceBonus: this.lastDiceBonus,
+      moveSeq: this.moveSeq,
+      lastMove: this.lastMove ? { ...this.lastMove } : null,
       pendingToll: this.pendingToll ? { ...this.pendingToll } : null,
       pendingTrade: this.pendingTrade ? { ...this.pendingTrade } : null,
       mustResolveDebt: this.mustResolveDebt,
+      builtThisTurn: this.builtThisTurn,
       templeUsed: this.templeUsed,
       restLotteryUsed: this.restLotteryUsed,
       transitUsed: this.transitUsed,
@@ -1486,6 +1711,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       options: {
         playerCount: this.playerCount,
         maxRounds: this.maxRounds,
+        allowMultiUpgrade: this.allowMultiUpgrade,
       },
     };
   }
@@ -1504,6 +1730,13 @@ export class TaiwanMonopolyModel extends BaseGameModel {
           : {
             ...p,
             etfHoldings: null,
+            etfCostBasis: null,
+            etfRealizedPnl: null,
+            etfUnrealizedPnl: null,
+            etfAvgCost: null,
+            totalUnrealizedPnl: null,
+            totalRealizedPnl: null,
+            lastStockSale: null,
             stockValue: null,
           }
       )),
@@ -1516,6 +1749,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       rngStep: this.rngStep,
       playerCount: this.playerCount,
       maxRounds: this.maxRounds,
+      allowMultiUpgrade: this.allowMultiUpgrade,
       round: this.round,
       turn: this.turn,
       phase: this.phase,
@@ -1524,6 +1758,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       resignedSides: [...this.resignedSides],
       taiex: this.taiex,
       taiexPct: this.taiexPct,
+      taiexHistory: this.taiexHistory.map((c) => ({ ...c })),
       housingMult: this.housingMult,
       housingPct: this.housingPct,
       globalDoubleZone: this.globalDoubleZone,
@@ -1532,18 +1767,28 @@ export class TaiwanMonopolyModel extends BaseGameModel {
         xy: [...t.xy],
         risks: [...t.risks],
       })),
-      etfs: this.etfs.map((e) => ({ ...e })),
+      etfs: this.etfs.map((e) => ({
+        ...e,
+        history: Array.isArray(e.history) ? e.history.map((c) => ({ ...c })) : [],
+      })),
       players: this.players.map((p) => ({
         ...p,
         etfHoldings: { ...p.etfHoldings },
+        etfCostBasis: { ...createZeroEtfMap(), ...(p.etfCostBasis || {}) },
+        etfRealizedPnl: { ...createZeroEtfMap(), ...(p.etfRealizedPnl || {}) },
+        lastStockSale: p.lastStockSale ? { ...p.lastStockSale } : null,
         buffs: { ...p.buffs },
         debuffs: { ...p.debuffs },
       })),
       lastDice: this.lastDice,
       lastDiceBonus: this.lastDiceBonus,
+      moveSeq: this.moveSeq,
+      lastMove: this.lastMove ? { ...this.lastMove } : null,
+      stockSaleSeq: this.stockSaleSeq,
       pendingToll: this.pendingToll ? { ...this.pendingToll } : null,
       pendingTrade: this.pendingTrade ? { ...this.pendingTrade } : null,
       mustResolveDebt: this.mustResolveDebt,
+      builtThisTurn: this.builtThisTurn,
       templeUsed: this.templeUsed,
       restLotteryUsed: this.restLotteryUsed,
       transitUsed: this.transitUsed,
@@ -1563,6 +1808,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     this.playerCount = TM_VALID_PLAYER_COUNTS.includes(Number(data.playerCount)) ? Number(data.playerCount) : 2;
     const dRounds = Number(data.maxRounds);
     this.maxRounds = Number.isInteger(dRounds) && dRounds >= 0 && dRounds <= 50 ? dRounds : 25;
+    this.allowMultiUpgrade = Boolean(data.allowMultiUpgrade);
     this._initRng(data.seed ?? 1, Number(data.rngStep) || 0);
 
     this.round = Number(data.round) || 1;
@@ -1578,6 +1824,11 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     this.housingPct = Number(data.housingPct) || 0;
     this.globalDoubleZone = data.globalDoubleZone || null;
 
+    const fallbackHist = buildInitialMarketHistories(this.seed);
+    this.taiexHistory = Array.isArray(data.taiexHistory) && data.taiexHistory.length > 0
+      ? data.taiexHistory.map((c) => ({ ...c }))
+      : fallbackHist.taiexHistory;
+
     this.tiles = Array.isArray(data.tiles) && data.tiles.length === 32
       ? data.tiles.map((t, i) => ({
         ...TM_TILES[i],
@@ -1588,24 +1839,49 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       : createInitialTiles();
 
     this.etfs = Array.isArray(data.etfs) && data.etfs.length === 4
-      ? data.etfs.map((e) => ({ ...e }))
-      : createInitialEtfs();
+      ? data.etfs.map((e) => ({
+        ...e,
+        history: Array.isArray(e.history) && e.history.length > 0
+          ? e.history.map((c) => ({ ...c }))
+          : (fallbackHist.etfHistories[e.code] || []),
+      }))
+      : createInitialEtfs(fallbackHist.etfHistories);
 
     this.players = Array.isArray(data.players)
-      ? data.players.map((p, i) => ({
-        ...createInitialPlayer(i),
-        ...p,
-        etfHoldings: { '0050': 0, '正2': 0, '反1': 0, '反2': 0, ...(p.etfHoldings || {}) },
-        buffs: { ...createInitialPlayer(i).buffs, ...(p.buffs || {}) },
-        debuffs: { ...createInitialPlayer(i).debuffs, ...(p.debuffs || {}) },
-      }))
+      ? data.players.map((p, i) => {
+        const holdings = { ...createZeroEtfMap(), ...(p.etfHoldings || {}) };
+        const basis = { ...createZeroEtfMap() };
+        if (p.etfCostBasis) {
+          for (const code of Object.keys(basis)) {
+            basis[code] = Number(p.etfCostBasis[code]) || 0;
+          }
+        } else {
+          for (const etf of this.etfs) {
+            basis[etf.code] = (holdings[etf.code] || 0) * etf.price;
+          }
+        }
+        return {
+          ...createInitialPlayer(i),
+          ...p,
+          etfHoldings: holdings,
+          etfCostBasis: basis,
+          etfRealizedPnl: { ...createZeroEtfMap(), ...(p.etfRealizedPnl || {}) },
+          lastStockSale: p.lastStockSale ? { ...p.lastStockSale } : null,
+          buffs: { ...createInitialPlayer(i).buffs, ...(p.buffs || {}) },
+          debuffs: { ...createInitialPlayer(i).debuffs, ...(p.debuffs || {}) },
+        };
+      })
       : Array.from({ length: this.playerCount }, (_, i) => createInitialPlayer(i));
 
     this.lastDice = Number(data.lastDice) || 5;
     this.lastDiceBonus = Number(data.lastDiceBonus) || 0;
+    this.moveSeq = Number(data.moveSeq) || 0;
+    this.lastMove = data.lastMove ? { ...data.lastMove } : null;
+    this.stockSaleSeq = Number(data.stockSaleSeq) || 0;
     this.pendingToll = data.pendingToll ? { ...data.pendingToll } : null;
     this.pendingTrade = data.pendingTrade ? { ...data.pendingTrade } : null;
     this.mustResolveDebt = Boolean(data.mustResolveDebt);
+    this.builtThisTurn = Boolean(data.builtThisTurn);
     this.templeUsed = Boolean(data.templeUsed);
     this.restLotteryUsed = Boolean(data.restLotteryUsed);
     this.transitUsed = Boolean(data.transitUsed);

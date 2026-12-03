@@ -830,25 +830,73 @@ export const GAME_REGISTRY = [
         ],
         description: '「無限破產戰」不限回合，血戰到僅剩最後 1 位存活者勝出；回合制結束時比拚總淨資產（現金＋房產即時市值＋台股部位－房貸負債），期間破產一樣提前淘汰！',
       },
+      {
+        key: 'allowMultiUpgrade',
+        label: '同回合連續蓋房（無上限連升）',
+        type: 'toggle',
+        description: '預設關閉（標準大富翁規則）：每次踩到空地或己方地塊限買／升級 1 次，須下次再踩到才能繼續加蓋；開啟後只要現金足夠，當回合可一次連升至 Lv.4。',
+      },
     ],
     tags: ['台灣大富翁', '台股正2反2', '實價登錄', '宮廟求籤', '2-4人P2P'],
-    summary: '32 格全車站環島大富翁！結合區域實價登錄房產升級、房貸槓桿、台股 0050／正2／反1／反2 保密持股、三層在地黑天鵝與八大宮廟求籤。',
+    summary: '32 格全車站環島大富翁！結合區域實價登錄房產升級、房貸槓桿、台股 0050／正2／反1／反2 K線看盤與損益追蹤、28 站專屬在地事件與八大宮廟求籤。',
     previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
-      <rect x="6" y="6" width="108" height="64" rx="7" fill="#0b1324" stroke="#38bdf8" stroke-width="1.3" stroke-opacity="0.55"/>
-      <rect x="11" y="10" width="98" height="10" rx="5" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.16)" stroke-width="0.8"/>
-      <text x="36" y="17.5" text-anchor="middle" font-size="6.8" font-weight="800" fill="#f8fafc">台股 20,000</text>
-      <text x="86" y="17.5" text-anchor="middle" font-size="6.8" font-weight="800" fill="#ff453a">正2 ▲+7.6%</text>
-      <rect x="13" y="24" width="22" height="14" rx="3" fill="rgba(212,175,55,0.22)" stroke="#D4AF37" stroke-width="1"/>
-      <text x="24" y="33.5" text-anchor="middle" font-size="7" font-weight="800" fill="#fef3c7">台北</text>
-      <rect x="13" y="42" width="22" height="14" rx="3" fill="rgba(90,200,250,0.2)" stroke="#5AC8FA" stroke-width="1"/>
-      <text x="24" y="51.5" text-anchor="middle" font-size="7" font-weight="800" fill="#e0f2fe">台中</text>
-      <path d="M58 23 L66 26 L69 34 L63 52 L57 63 L52 57 L49 45 L52 33 Z" fill="#1e3a5f" stroke="#94a3b8" stroke-width="1"/>
-      <circle cx="62" cy="31" r="3.2" fill="#FF453A" stroke="#fff" stroke-width="0.9"/>
-      <circle cx="55" cy="48" r="3.2" fill="#0A84FF" stroke="#fff" stroke-width="0.9"/>
-      <rect x="82" y="24" width="26" height="14" rx="3" fill="rgba(48,209,88,0.2)" stroke="#30D158" stroke-width="1"/>
-      <text x="95" y="33.5" text-anchor="middle" font-size="7" font-weight="800" fill="#dcfce7">花蓮</text>
-      <rect x="82" y="42" width="26" height="14" rx="3" fill="rgba(212,175,55,0.22)" stroke="#D4AF37" stroke-width="1"/>
-      <text x="95" y="51.5" text-anchor="middle" font-size="7" font-weight="800" fill="#fef3c7">新竹</text>
+      <defs>
+        <linearGradient id="tm-prev-bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#0d2238"/>
+          <stop offset="100%" stop-color="#143552"/>
+        </linearGradient>
+        <linearGradient id="tm-prev-land" x1="0" y1="0" x2="0.6" y2="1">
+          <stop offset="0%" stop-color="#4ade80"/>
+          <stop offset="100%" stop-color="#059669"/>
+        </linearGradient>
+        <linearGradient id="tm-prev-gold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#fde68a"/>
+          <stop offset="100%" stop-color="#d97706"/>
+        </linearGradient>
+      </defs>
+      <rect x="6" y="6" width="108" height="64" rx="8" fill="url(#tm-prev-bg)" stroke="#f59e0b" stroke-opacity="0.7" stroke-width="1.5"/>
+      <rect x="9.5" y="9.5" width="101" height="57" rx="5.5" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="0.8"/>
+      <!-- Accurate Taiwan Island silhouette with subtle HSR arc & player pawns -->
+      <g transform="translate(17, 9.5) scale(0.168)">
+        <path d="M 105.9,275.0 L 95.7,298.6 L 90.5,342.7 L 82.2,339.7 L 67.5,300.7 L 43.8,282.3 L 36.7,265.8 L 22.6,223.8 L 28.4,199.5 L 27.7,174.8 L 72.0,94.7 L 108.5,40.8 L 137.3,28.6 L 145.0,19.9 L 157.8,17.2 L 185.4,38.6 L 187.3,46.7 L 177.7,61.1 L 178.4,89.2 L 159.8,136.1 L 140.5,221.4 L 119.4,259.9 L 105.9,275.0 Z" fill="url(#tm-prev-land)" stroke="#d1fae5" stroke-width="6" stroke-linejoin="round"/>
+        <path d="M 153,40 L 105,69 L 71,125 L 46,213 L 43,269" fill="none" stroke="#fde047" stroke-width="6.5" stroke-dasharray="12 8" stroke-linecap="round"/>
+      </g>
+      <circle cx="42" cy="17.5" r="3.4" fill="#ff453a" stroke="#ffffff" stroke-width="1.1"/>
+      <circle cx="25.5" cy="52" r="3.2" fill="#38bdf8" stroke="#ffffff" stroke-width="1.1"/>
+      <!-- Mini Taiwan K-line Candlestick Panel (Red=Up, Green=Down) -->
+      <rect x="57" y="13" width="49" height="27" rx="4.5" fill="rgba(7,15,28,0.72)" stroke="rgba(148,163,184,0.32)" stroke-width="0.9"/>
+      <line x1="60" y1="22" x2="103" y2="22" stroke="rgba(148,163,184,0.16)" stroke-width="0.6" stroke-dasharray="2 2"/>
+      <line x1="60" y1="31" x2="103" y2="31" stroke="rgba(148,163,184,0.16)" stroke-width="0.6" stroke-dasharray="2 2"/>
+      <!-- Candles -->
+      <line x1="64" y1="26" x2="64" y2="36" stroke="#30d158" stroke-width="1.1"/>
+      <rect x="61.8" y="28.5" width="4.4" height="5.5" rx="0.8" fill="#30d158"/>
+      <line x1="73" y1="22" x2="73" y2="34" stroke="#ff453a" stroke-width="1.1"/>
+      <rect x="70.8" y="24.5" width="4.4" height="7" rx="0.8" fill="#ff453a"/>
+      <line x1="82" y1="23" x2="82" y2="33" stroke="#30d158" stroke-width="1.1"/>
+      <rect x="79.8" y="25.5" width="4.4" height="5" rx="0.8" fill="#30d158"/>
+      <line x1="91" y1="18" x2="91" y2="30" stroke="#ff453a" stroke-width="1.1"/>
+      <rect x="88.8" y="20.5" width="4.4" height="7" rx="0.8" fill="#ff453a"/>
+      <line x1="100" y1="15" x2="100" y2="27" stroke="#ff453a" stroke-width="1.1"/>
+      <rect x="97.8" y="16.8" width="4.4" height="8" rx="0.8" fill="#ff453a"/>
+      <!-- Monopoly Buildings + 3D Die -->
+      <g transform="translate(57, 45)">
+        <rect x="1" y="7" width="11" height="12" rx="1.5" fill="url(#tm-prev-gold)" stroke="#fef3c7" stroke-width="0.8"/>
+        <polygon points="0,8 6.5,2 13,8" fill="#f59e0b" stroke="#fef3c7" stroke-width="0.7" stroke-linejoin="round"/>
+        <rect x="4.5" y="12.5" width="4" height="6.5" rx="0.8" fill="#78350f"/>
+        <rect x="15" y="3" width="11" height="16" rx="1.5" fill="#38bdf8" stroke="#e0f2fe" stroke-width="0.8"/>
+        <rect x="17.5" y="6" width="2.2" height="2.2" fill="#fef08a"/>
+        <rect x="21.5" y="6" width="2.2" height="2.2" fill="#fef08a"/>
+        <rect x="17.5" y="10.2" width="2.2" height="2.2" fill="#fef08a"/>
+        <rect x="21.5" y="10.2" width="2.2" height="2.2" fill="#fef08a"/>
+      </g>
+      <g transform="translate(95.5, 54.5) rotate(-8)">
+        <rect x="-9" y="-9" width="18" height="18" rx="4.2" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+        <circle cx="-4.2" cy="-4.2" r="1.7" fill="#0f172a"/>
+        <circle cx="4.2" cy="-4.2" r="1.7" fill="#0f172a"/>
+        <circle cx="0" cy="0" r="1.9" fill="#ef4444"/>
+        <circle cx="-4.2" cy="4.2" r="1.7" fill="#0f172a"/>
+        <circle cx="4.2" cy="4.2" r="1.7" fill="#0f172a"/>
+      </g>
     </svg>`,
     load: () => import('./taiwan-monopoly/index.js'),
   },
