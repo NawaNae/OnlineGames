@@ -344,3 +344,99 @@ test('sampleRouletteSpinPlan orbits smoothly, bounces into exact winning pocket,
     }
   }
 });
+
+test('Roulette endless bankruptcy mode (totalRounds=0): 1-player plays endlessly past round 10 until broke and tracks peakChips', () => {
+  const m = new RouletteModel({ playerCount: 1, totalRounds: 0, seed: 808 });
+  assert.equal(m.getState().options.totalRounds, 0);
+  assert.deepEqual(m.getState().peakChips, [1000]);
+  assert.equal(m.getState().lastEvent.includes('/0'), false);
+
+  // Jump past round 10 and place small bet -> should NOT end when solvent
+  const snap = m.serialize();
+  snap.round = 12;
+  m.deserialize(snap);
+  assert.equal(m.getState().options.totalRounds, 0);
+
+  assert.equal(m.applyAction({ type: 'placeBet', side: 0, betType: 'red', amount: 100 }).ok, true);
+  assert.equal(m.applyAction({ type: 'lockBet', side: 0 }).ok, true);
+  let st = m.getState();
+  assert.equal(st.winner, null);
+  assert.equal(st.phase, 'round_end');
+  assert.equal(st.lastEvent.includes('/0'), false);
+  assert.ok(st.peakChips[0] >= 1000);
+
+  // Next round: find losing straight number for next spin and go all-in to verify bankruptcy ends match
+  assert.equal(m.applyAction({ type: 'nextRound' }).ok, true);
+  const probe = new RouletteModel();
+  probe.deserialize(m.serialize());
+  probe.applyAction({ type: 'placeBet', side: 0, betType: 'red', amount: 10 });
+  probe.applyAction({ type: 'lockBet', side: 0 });
+  const nextNumber = probe.getState().lastSpin.number;
+  const wrongNumber = nextNumber === 0 ? 1 : 0;
+
+  const avail = m.getState().chips[0];
+  assert.equal(m.applyAction({ type: 'placeBet', side: 0, betType: 'straight', number: wrongNumber, amount: avail }).ok, true);
+  assert.equal(m.applyAction({ type: 'lockBet', side: 0 }).ok, true);
+  st = m.getState();
+  assert.equal(st.chips[0], 0);
+  assert.equal(st.winner, 'draw');
+  assert.match(st.lastEvent, /破產|歸零/);
+});
+
+test('Roulette endless bankruptcy mode (totalRounds=0): multiplayer crowns last survivor immediately and supports draw on simultaneous wipeout', () => {
+  const m = new RouletteModel({ playerCount: 2, totalRounds: 0, seed: 909 });
+
+  // Probe next landed number deterministically
+  const probe = new RouletteModel();
+  probe.deserialize(m.serialize());
+  probe.applyAction({ type: 'placeBet', side: 0, betType: 'red', amount: 10 });
+  probe.applyAction({ type: 'lockBet', side: 0 });
+  probe.applyAction({ type: 'placeBet', side: 1, betType: 'red', amount: 10 });
+  probe.applyAction({ type: 'lockBet', side: 1 });
+  const landed = probe.getState().lastSpin.number;
+  const wrongNum = landed === 0 ? 1 : 0;
+
+  // P0 goes all-in on wrongNum (goes broke), P1 bets $100 safely on landed -> P1 immediately wins!
+  assert.equal(m.applyAction({ type: 'placeBet', side: 0, betType: 'straight', number: wrongNum, amount: 1000 }).ok, true);
+  assert.equal(m.applyAction({ type: 'lockBet', side: 0 }).ok, true);
+  assert.equal(m.applyAction({ type: 'placeBet', side: 1, betType: 'straight', number: landed, amount: 100 }).ok, true);
+  assert.equal(m.applyAction({ type: 'lockBet', side: 1 }).ok, true);
+  const st = m.getState();
+  assert.equal(st.chips[0], 0);
+  assert.ok(st.chips[1] > 1000);
+  assert.equal(st.winner, 1);
+
+  // Both all-in on wrongNum -> simultaneous wipeout -> draw
+  const mDraw = new RouletteModel({ playerCount: 2, totalRounds: 0, seed: 909 });
+  assert.equal(mDraw.applyAction({ type: 'placeBet', side: 0, betType: 'straight', number: wrongNum, amount: 1000 }).ok, true);
+  assert.equal(mDraw.applyAction({ type: 'lockBet', side: 0 }).ok, true);
+  assert.equal(mDraw.applyAction({ type: 'placeBet', side: 1, betType: 'straight', number: wrongNum, amount: 1000 }).ok, true);
+  assert.equal(mDraw.applyAction({ type: 'lockBet', side: 1 }).ok, true);
+  assert.equal(mDraw.getState().winner, 'draw');
+});
+
+test('RouletteView renders endless bankruptcy mode without /0 artifacts', () => {
+  const tableEl = {
+    innerHTML: '',
+    addEventListener: () => {},
+    querySelector: () => null,
+    classList: { toggle: () => {} },
+  };
+  const mount = {
+    innerHTML: '',
+    querySelector: () => tableEl,
+  };
+  const { model, view } = createGame(mount, {});
+  model.reset({ playerCount: 1, totalRounds: 0, seed: 910 });
+  view.render(model.getPublicStateFor(null), {
+    localSide: 0,
+    players: [{ side: 0, nickname: '獨行俠', avatar: '🦊', isSelf: true }],
+    getPlayerName: () => '獨行俠',
+    dispatch: () => ({ ok: true }),
+    motionMode: 'reduced',
+    roomPhase: 'playing',
+  });
+  assert.equal(tableEl.innerHTML.includes('/0'), false);
+  assert.match(tableEl.innerHTML, /無限破產戰/);
+  view.destroy();
+});

@@ -382,13 +382,15 @@ export class RouletteModel extends BaseGameModel {
       ? reqPlayers
       : (this.playerCount || 2);
 
-    const reqRounds = Number(options.totalRounds);
-    const totalRounds = (reqRounds === 2 || reqRounds === 5 || reqRounds === 10)
+    const hasReqRounds = options.totalRounds !== undefined && options.totalRounds !== null;
+    const reqRounds = hasReqRounds ? Number(options.totalRounds) : NaN;
+    const totalRounds = (reqRounds === 0 || reqRounds === 2 || reqRounds === 5 || reqRounds === 10)
       ? reqRounds
-      : (this.options.totalRounds || 5);
+      : (this.options.totalRounds ?? 5);
 
     this.options = { totalRounds };
     this.chips = Array(this.playerCount).fill(RL_INITIAL_CHIPS);
+    this.peakChips = Array(this.playerCount).fill(RL_INITIAL_CHIPS);
     this.resignedSides = [];
     this.winner = null;
     this.round = 1;
@@ -399,7 +401,17 @@ export class RouletteModel extends BaseGameModel {
     this.lastRoundBets = Array.from({ length: this.playerCount }, () => []);
 
     this._prepareBettingRound();
-    this.lastEvent = `第 1/${this.options.totalRounds} 局開始！單零輪盤共 37 格（18 紅、18 黑、僅 1 格綠 0），請下注後啟動轉盤！`;
+    this.lastEvent = `${this._formatRoundLabel()}開始！單零輪盤共 37 格（18 紅、18 黑、僅 1 格綠 0），請下注後啟動轉盤！`;
+  }
+
+  _isEndless() {
+    return this.options.totalRounds === 0;
+  }
+
+  _formatRoundLabel(roundNum = this.round) {
+    return this._isEndless()
+      ? `第 ${roundNum} 局（無限破產戰）`
+      : `第 ${roundNum}/${this.options.totalRounds} 局`;
   }
 
   _activeSides() {
@@ -465,6 +477,7 @@ export class RouletteModel extends BaseGameModel {
       const totalPayout = items.reduce((acc, it) => acc + it.payout, 0);
       const netDelta = totalPayout - totalStake;
       this.chips[s] += totalPayout;
+      this.peakChips[s] = Math.max(this.peakChips[s] ?? RL_INITIAL_CHIPS, this.chips[s]);
       results.push({
         side: s,
         status: netDelta > 0 ? 'win' : (netDelta === 0 ? 'push' : 'lose'),
@@ -487,10 +500,13 @@ export class RouletteModel extends BaseGameModel {
     this.history.push({ round: this.round, number: landedNumber, color: pocket.color });
 
     const active = this._activeSides();
-    const allBroke = active.every((s) => this.chips[s] <= 0);
+    const solventActive = active.filter((s) => this.chips[s] > 0);
+    const allBroke = solventActive.length === 0;
+    const lastSurvivor = this._isEndless() && this.playerCount > 1 && solventActive.length === 1;
+    const reachedRoundLimit = !this._isEndless() && this.round >= this.options.totalRounds;
 
-    if (this.round >= this.options.totalRounds || allBroke) {
-      this._finalizeMatch(pocket, allBroke);
+    if (reachedRoundLimit || allBroke || lastSurvivor) {
+      this._finalizeMatch(pocket, allBroke, lastSurvivor);
       return;
     }
 
@@ -499,20 +515,24 @@ export class RouletteModel extends BaseGameModel {
     const attrSummary = pocket.number === 0
       ? '唯一綠格 0 號（通殺紅黑與外圍注，押綠/押 0 享 35:1！）'
       : `${pocket.colorLabel} · ${pocket.parityLabel} · ${pocket.halfLabel} · ${pocket.dozenLabel}`;
-    this.lastEvent = `🎡 第 ${this.round}/${this.options.totalRounds} 局開出 ${pocket.colorEmoji} ${pocket.number} 號（${attrSummary}）！`;
+    this.lastEvent = `🎡 ${this._formatRoundLabel()}開出 ${pocket.colorEmoji} ${pocket.number} 號（${attrSummary}）！`;
   }
 
-  _finalizeMatch(pocket = null, allBroke = false) {
+  _finalizeMatch(pocket = null, allBroke = false, lastSurvivor = false) {
     this.phase = 'round_end';
     const active = this._activeSides();
 
     if (this.playerCount === 1) {
       const finalChips = this.chips[0];
+      const peak = Math.max(this.peakChips[0] ?? RL_INITIAL_CHIPS, finalChips);
       const diff = finalChips - RL_INITIAL_CHIPS;
       this.winner = finalChips >= RL_INITIAL_CHIPS ? 0 : 'draw';
       const diffText = diff > 0 ? `獲利 +$${diff}` : (diff === 0 ? '打平 ±$0' : `虧損 -$${Math.abs(diff)}`);
-      const endNote = allBroke ? '籌碼歸零！' : `完成 ${this.round} 局輪盤挑戰！`;
-      this.lastEvent = `🏆 ${endNote}最終籌碼 💰 $${finalChips}（${diffText}）。`;
+      const endNote = allBroke
+        ? `第 ${this.round} 局籌碼歸零破產！`
+        : `完成 ${this.round} 局輪盤挑戰！`;
+      const peakNote = this._isEndless() ? `（歷史最高 💰 $${peak}）` : `（${diffText}）`;
+      this.lastEvent = `${allBroke ? '💀' : '🏆'} ${endNote}最終籌碼 💰 $${finalChips}${peakNote}。`;
       return;
     }
 
@@ -525,7 +545,11 @@ export class RouletteModel extends BaseGameModel {
 
     const pocketPrefix = pocket ? `最終開出 ${pocket.colorEmoji} ${pocket.number} 號 · ` : '';
     if (this.winner === 'draw') {
-      this.lastEvent = `${pocketPrefix}比賽結束！多位玩家並列最高籌碼 💰 $${maxChips}，平手！`;
+      this.lastEvent = allBroke
+        ? `${pocketPrefix}全員同局破產歸零，平手結束！`
+        : `${pocketPrefix}比賽結束！多位玩家並列最高籌碼 💰 $${maxChips}，平手！`;
+    } else if (lastSurvivor) {
+      this.lastEvent = `🏆 ${pocketPrefix}血戰 ${this.round} 局！${this.winner + 1} 號位成為最後存活者（💰 $${maxChips}）稱霸輪盤！`;
     } else {
       this.lastEvent = `🏆 ${pocketPrefix}比賽結束！${this.winner + 1} 號位以 💰 $${maxChips} 籌碼稱霸輪盤！`;
     }
@@ -657,7 +681,7 @@ export class RouletteModel extends BaseGameModel {
       if (this.phase !== 'round_end') return { ok: false, error: '目前不在回合結算階段' };
       this.round += 1;
       this._prepareBettingRound();
-      this.lastEvent = `第 ${this.round}/${this.options.totalRounds} 局開始！請選擇籌碼下注。`;
+      this.lastEvent = `${this._formatRoundLabel()}開始！請選擇籌碼下注。`;
       return { ok: true };
     }
 
@@ -688,7 +712,12 @@ export class RouletteModel extends BaseGameModel {
     }
 
     if (this.phase === 'bet') {
-      if (this._allSolventLocked()) {
+      const solventCount = this._solventActiveSides().length;
+      if (solventCount === 0) {
+        this._finalizeMatch(null, true);
+      } else if (this._isEndless() && this.playerCount > 1 && solventCount === 1) {
+        this._finalizeMatch(null, false, true);
+      } else if (this._allSolventLocked()) {
         this._spinAndSettle();
       } else {
         this.turn = this._firstUnlockedSide();
@@ -709,6 +738,7 @@ export class RouletteModel extends BaseGameModel {
       round: this.round,
       turn: this.turn,
       chips: [...this.chips],
+      peakChips: [...this.peakChips],
       bets: this.bets.map(cloneBets),
       lastRoundBets: this.lastRoundBets.map(cloneBets),
       betLocked: [...this.betLocked],
@@ -740,6 +770,7 @@ export class RouletteModel extends BaseGameModel {
       round: this.round,
       turn: this.turn,
       chips: [...this.chips],
+      peakChips: [...this.peakChips],
       bets: this.bets.map(cloneBets),
       lastRoundBets: this.lastRoundBets.map(cloneBets),
       betLocked: [...this.betLocked],
@@ -757,11 +788,17 @@ export class RouletteModel extends BaseGameModel {
 
   deserialize(data) {
     this.playerCount = data.playerCount ?? 2;
-    this.options = { totalRounds: data.options?.totalRounds ?? 5 };
+    const dRounds = data.options?.totalRounds !== undefined ? Number(data.options.totalRounds) : NaN;
+    this.options = {
+      totalRounds: (dRounds === 0 || dRounds === 2 || dRounds === 5 || dRounds === 10) ? dRounds : 5,
+    };
     this.phase = data.phase || 'bet';
     this.round = data.round ?? 1;
     this.turn = data.turn ?? 0;
     this.chips = [...(data.chips || Array(this.playerCount).fill(RL_INITIAL_CHIPS))];
+    this.peakChips = Array.isArray(data.peakChips) && data.peakChips.length === this.playerCount
+      ? [...data.peakChips]
+      : this.chips.map((c) => Math.max(RL_INITIAL_CHIPS, c));
     this.bets = (data.bets || Array.from({ length: this.playerCount }, () => [])).map(cloneBets);
     this.lastRoundBets = (data.lastRoundBets || Array.from({ length: this.playerCount }, () => [])).map(cloneBets);
     this.betLocked = [...(data.betLocked || Array(this.playerCount).fill(false))];

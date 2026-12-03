@@ -619,3 +619,142 @@ test('Blackjack records actionSeq and lastMoves while masking dealer hole card i
     assert.equal(holeMove.card.hidden, true);
   }
 });
+
+test('Blackjack endless bankruptcy mode (totalRounds=0): 1-player plays past 10 rounds until broke and tracks peakChips', () => {
+  const game = new BlackjackModel({ seed: 700, playerCount: 1, totalRounds: 0 });
+  assert.equal(game.getState().totalRounds, 0);
+  assert.equal(game.getState().options.totalRounds, 0);
+  assert.deepEqual(game.getState().peakChips, [1000]);
+  assert.equal(game.getState().lastEvent.includes('/0'), false);
+  assert.equal(game.getState().turnBannerText.includes('/0'), false);
+
+  // Advance to round 11 and win a hand -> should NOT finalize, peakChips updates!
+  const s = game.serialize();
+  s.round = 11;
+  s.shoe = [
+    card('clubs', 10),   // P0 c1
+    card('spades', 10),  // Dealer c1
+    card('hearts', 10),  // P0 c2 -> 20
+    card('spades', 8),   // Dealer c2 -> 18
+    ...s.shoe.slice(4),
+  ];
+  game.deserialize(s);
+  assert.equal(game.getState().totalRounds, 0);
+
+  assert.equal(game.applyAction({ type: 'bet', side: 0, amount: 200 }).ok, true);
+  assert.equal(game.applyAction({ type: 'stand', side: 0 }).ok, true);
+  let st = game.getState();
+  assert.equal(st.winner, null);
+  assert.equal(st.chips[0], 1200);
+  assert.deepEqual(st.peakChips, [1200]);
+  assert.equal(st.lastEvent.includes('/0'), false);
+
+  // Next round -> round 12, go all-in and lose -> immediately ends with bankruptcy!
+  assert.equal(game.applyAction({ type: 'nextRound' }).ok, true);
+  const s2 = game.serialize();
+  s2.shoe = [
+    card('clubs', 10),   // P0 c1
+    card('spades', 10),  // Dealer c1
+    card('hearts', 7),   // P0 c2 -> 17
+    card('spades', 10),  // Dealer c2 -> 20
+    ...s2.shoe.slice(4),
+  ];
+  game.deserialize(s2);
+  assert.equal(game.applyAction({ type: 'bet', side: 0, amount: 1200 }).ok, true);
+  assert.equal(game.applyAction({ type: 'stand', side: 0 }).ok, true);
+  st = game.getState();
+  assert.equal(st.chips[0], 0);
+  assert.deepEqual(st.peakChips, [1200]);
+  assert.equal(st.winner, 'draw');
+  assert.match(st.lastEvent, /破產|歸零/);
+});
+
+test('Blackjack endless bankruptcy mode (totalRounds=0): multiplayer crowns last survivor or draw on simultaneous bust-out', () => {
+  // 3 players: P0 goes broke in round 1 -> game continues (2 left) -> P1 goes broke in round 2 -> P2 wins!
+  const g3 = new BlackjackModel({ seed: 701, playerCount: 3, totalRounds: 0 });
+  const s1 = g3.serialize();
+  s1.shoe = [
+    card('clubs', 10),   // P0
+    card('clubs', 10),   // P1
+    card('clubs', 10),   // P2
+    card('spades', 10),  // Dealer
+    card('hearts', 7),   // P0 -> 17 (all-in loses)
+    card('hearts', 10),  // P1 -> 20 (wins)
+    card('hearts', 10),  // P2 -> 20 (wins)
+    card('spades', 9),   // Dealer -> 19
+    ...s1.shoe.slice(8),
+  ];
+  g3.deserialize(s1);
+  assert.equal(g3.applyAction({ type: 'bet', side: 0, amount: 1000 }).ok, true);
+  assert.equal(g3.applyAction({ type: 'bet', side: 1, amount: 100 }).ok, true);
+  assert.equal(g3.applyAction({ type: 'bet', side: 2, amount: 100 }).ok, true);
+  assert.equal(g3.applyAction({ type: 'stand', side: 0 }).ok, true);
+  assert.equal(g3.applyAction({ type: 'stand', side: 1 }).ok, true);
+  assert.equal(g3.applyAction({ type: 'stand', side: 2 }).ok, true);
+
+  let st = g3.getState();
+  assert.equal(st.chips[0], 0);
+  assert.equal(st.winner, null); // 2 survivors remain!
+
+  assert.equal(g3.applyAction({ type: 'nextRound' }).ok, true);
+  const s2 = g3.serialize();
+  s2.shoe = [
+    card('clubs', 10),   // P1
+    card('clubs', 10),   // P2
+    card('spades', 10),  // Dealer
+    card('hearts', 7),   // P1 -> 17 (all-in loses)
+    card('hearts', 10),  // P2 -> 20 (wins)
+    card('spades', 9),   // Dealer -> 19
+    ...s2.shoe.slice(6),
+  ];
+  g3.deserialize(s2);
+  assert.equal(g3.applyAction({ type: 'bet', side: 1, amount: 1100 }).ok, true);
+  assert.equal(g3.applyAction({ type: 'bet', side: 2, amount: 100 }).ok, true);
+  assert.equal(g3.applyAction({ type: 'stand', side: 1 }).ok, true);
+  assert.equal(g3.applyAction({ type: 'stand', side: 2 }).ok, true);
+
+  st = g3.getState();
+  assert.equal(st.chips[1], 0);
+  assert.equal(st.chips[2], 1200);
+  assert.equal(st.winner, 2); // Last survivor crowned immediately!
+
+  // 2 players both go broke on the same round -> draw
+  const g2 = new BlackjackModel({ seed: 702, playerCount: 2, totalRounds: 0 });
+  const sd = g2.serialize();
+  sd.shoe = [
+    card('clubs', 10),
+    card('clubs', 10),
+    card('spades', 10),
+    card('hearts', 7),
+    card('hearts', 7),
+    card('spades', 10), // Dealer 20 beats both 17s
+    ...sd.shoe.slice(6),
+  ];
+  g2.deserialize(sd);
+  assert.equal(g2.applyAction({ type: 'bet', side: 0, amount: 1000 }).ok, true);
+  assert.equal(g2.applyAction({ type: 'bet', side: 1, amount: 1000 }).ok, true);
+  assert.equal(g2.applyAction({ type: 'stand', side: 0 }).ok, true);
+  assert.equal(g2.applyAction({ type: 'stand', side: 1 }).ok, true);
+  assert.equal(g2.getState().winner, 'draw');
+});
+
+test('BlackjackView renders endless bankruptcy mode without /0 artifacts', () => {
+  const tableEl = { innerHTML: '', addEventListener() {} };
+  const mount = {
+    innerHTML: '',
+    querySelector(sel) {
+      return sel === '#bj-table' ? tableEl : null;
+    },
+  };
+  const { model, view } = createGame(mount, {});
+  model.reset({ seed: 703, playerCount: 1, totalRounds: 0 });
+  view.render(model.getPublicStateFor(0), {
+    localSide: 0,
+    players: [{ nickname: '獨行俠', avatar: '🦊', isSelf: true }],
+    getPlayerName: () => '獨行俠',
+    dispatch() {},
+  });
+  assert.equal(tableEl.innerHTML.includes('/0'), false);
+  assert.match(tableEl.innerHTML, /無限破產戰/);
+  view.destroy();
+});

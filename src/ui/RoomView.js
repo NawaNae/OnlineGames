@@ -218,9 +218,22 @@ function buildSettlementData(gameId, state, players, sideLabels) {
       });
     });
   } else if (gameId === 'roulette' && Array.isArray(state.chips)) {
-    subtitle = isDraw
-      ? '輪盤籌碼戰平局結束！'
-      : `以 $${state.chips[winnerSide] ?? 0} 籌碼稱霸幸運輪盤！`;
+    const isEndless = state.options?.totalRounds === 0;
+    if ((state.playerCount || players.length) === 1) {
+      const chips0 = state.chips[0] ?? 0;
+      const peak0 = Math.max(state.peakChips?.[0] ?? 1000, chips0);
+      subtitle = chips0 <= 0
+        ? `第 ${state.round || 1} 局籌碼歸零破產！（歷史最高 $${peak0}）`
+        : `完成 ${state.round || 1} 局輪盤挑戰，最終籌碼 $${chips0}（歷史最高 $${peak0}）！`;
+    } else if (isDraw) {
+      subtitle = (state.chips.every((c) => c <= 0))
+        ? `血戰 ${state.round || 1} 局全員破產歸零，平手結束！`
+        : '輪盤籌碼戰平局結束！';
+    } else {
+      subtitle = isEndless
+        ? `血戰 ${state.round || 1} 局最後存活，以 $${state.chips[winnerSide] ?? 0} 籌碼稱霸輪盤！`
+        : `以 $${state.chips[winnerSide] ?? 0} 籌碼稱霸幸運輪盤！`;
+    }
     const order = players.map((p) => ({
       side: p.side,
       chips: state.chips[p.side] ?? 0,
@@ -235,7 +248,7 @@ function buildSettlementData(gameId, state, players, sideLabels) {
         side: item.side,
         name: nameOf(item.side),
         avatar: avatarOf(item.side),
-        metric: item.resigned ? '已認輸' : `$${item.chips} 籌碼`,
+        metric: item.resigned ? '已認輸' : (item.chips <= 0 ? '💀 破產淘汰' : `$${item.chips} 籌碼`),
         highlight: item.side === winnerSide,
       });
     });
@@ -286,9 +299,22 @@ function buildSettlementData(gameId, state, players, sideLabels) {
       });
     });
   } else if (gameId === 'blackjack' && Array.isArray(state.chips)) {
-    subtitle = isDraw
-      ? '籌碼戰平局結束！'
-      : `以 $${state.chips[winnerSide] ?? 0} 籌碼稱霸 21 點賭桌！`;
+    const isEndless = state.options?.totalRounds === 0;
+    if ((state.playerCount || players.length) === 1) {
+      const chips0 = state.chips[0] ?? 0;
+      const peak0 = Math.max(state.peakChips?.[0] ?? 1000, chips0);
+      subtitle = chips0 <= 0
+        ? `第 ${state.round || 1} 局籌碼歸零破產！（歷史最高 $${peak0}）`
+        : `完成 ${state.round || 1} 局 21 點挑戰，最終籌碼 $${chips0}（歷史最高 $${peak0}）！`;
+    } else if (isDraw) {
+      subtitle = (state.chips.every((c) => c <= 0))
+        ? `血戰 ${state.round || 1} 局全員破產歸零，平手結束！`
+        : '籌碼戰平局結束！';
+    } else {
+      subtitle = isEndless
+        ? `血戰 ${state.round || 1} 局最後存活，以 $${state.chips[winnerSide] ?? 0} 籌碼稱霸 21 點！`
+        : `以 $${state.chips[winnerSide] ?? 0} 籌碼稱霸 21 點賭桌！`;
+    }
     const order = players.map((p) => ({
       side: p.side,
       chips: state.chips[p.side] ?? 0,
@@ -303,7 +329,7 @@ function buildSettlementData(gameId, state, players, sideLabels) {
         side: item.side,
         name: nameOf(item.side),
         avatar: avatarOf(item.side),
-        metric: item.resigned ? '已認輸' : `$${item.chips} 籌碼`,
+        metric: item.resigned ? '已認輸' : (item.chips <= 0 ? '💀 破產淘汰' : `$${item.chips} 籌碼`),
         highlight: item.side === winnerSide,
       });
     });
@@ -2114,7 +2140,7 @@ export class RoomView {
         turnSub.textContent = '觀戰模式';
       } else {
         turnSub.textContent = localSide === null
-          ? (playerCount > 2 ? `本地 ${playerCount} 人輪流` : '本地輪流操作')
+          ? (playerCount === 1 ? '單人挑戰模式' : (playerCount > 2 ? `本地 ${playerCount} 人輪流` : '本地輪流操作'))
           : (isMyTurn ? '輪到你行動' : `等待 ${currentName}…`);
       }
     }
@@ -2181,7 +2207,7 @@ export class RoomView {
     if (specCompact) specCompact.innerHTML = hideSidebarPlayers && !isLobby ? spectatorsMarkup : '';
 
     const connText = isLocal
-      ? (playerCount > 2 ? `本地 ${playerCount} 人` : '本地遊戲')
+      ? (playerCount === 1 ? '單人單機' : (playerCount > 2 ? `本地 ${playerCount} 人` : '本地遊戲'))
       : (transportState === 'connected'
         ? `P2P (${players.filter((p) => p.isConnected).length || 1}/${playerCount}人${spectators.length ? ` +${spectators.length}觀` : ''})`
         : null);

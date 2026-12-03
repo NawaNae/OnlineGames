@@ -32,7 +32,7 @@ function formatOutcomeBadge(outcome, delta) {
     return `<span class="bj-outcome-tag lose">負 ${delta}</span>`;
   }
   if (outcome === 'broke') {
-    return '<span class="bj-outcome-tag push">籌碼歸零</span>';
+    return '<span class="bj-outcome-tag lose">💀 破產</span>';
   }
   if (outcome === 'resigned') {
     return '<span class="bj-outcome-tag push">已退出</span>';
@@ -44,7 +44,7 @@ function formatStatusLabel(state, side) {
   const st = state.statuses?.[side];
   const bet = state.bets?.[side] || 0;
   if (st === 'resigned') return '已退出';
-  if (st === 'broke') return '籌碼歸零';
+  if (st === 'broke') return '💀 破產淘汰';
   if (state.phase === 'bet') {
     return state.betLocked?.[side] ? `已下注 $${bet}` : '等待下注…';
   }
@@ -264,7 +264,10 @@ export class BlackjackView {
     }).join('');
 
     // 4. Bottom Control Zone
-    let dockLabel = `第 ${state.round}/${state.totalRounds} 局`;
+    const isEndless = state.totalRounds === 0;
+    const roundBadgeText = isEndless ? `第 ${state.round} 局 · ♾️ 無限破產戰` : `第 ${state.round}/${state.totalRounds} 局`;
+    const nextRoundBtnText = isEndless ? `▶ 進入第 ${state.round + 1} 局` : `▶ 進入第 ${state.round + 1}/${state.totalRounds} 局`;
+    let dockLabel = roundBadgeText;
     let controlsHtml = '';
 
     if (localSide === -1) {
@@ -330,25 +333,29 @@ export class BlackjackView {
         </div>
       `;
     } else if (state.phase === 'round_end') {
-      dockLabel = `第 ${state.round}/${state.totalRounds} 局結算完畢`;
+      dockLabel = `${roundBadgeText}結算完畢`;
       controlsHtml = `
         <div class="pc-action-bar">
           <button type="button" class="btn btn-primary" data-action="next-round">
-            ▶ 進入第 ${state.round + 1}/${state.totalRounds} 局
+            ${nextRoundBtnText}
           </button>
         </div>
       `;
     }
 
     const bannerText = escapeHtml(this._resolveEventText(state.lastEvent, state, nameOf));
+    const soloPeakPill = isEndless && n === 1
+      ? `<span class="pc-felt-pill">🏆 歷史最高 💰 ${state.peakChips?.[0] ?? INITIAL_CHIPS}</span>`
+      : '';
 
     this.tableEl.innerHTML = `
       ${renderPlayerHudStrip(hudItems)}
 
       <div class="pc-felt-mat">
         <div class="pc-felt-head">
-          <span>🂡 21 點牌桌 · 第 ${state.round}/${state.totalRounds} 局</span>
+          <span>🂡 21 點牌桌 · ${roundBadgeText}</span>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${soloPeakPill}
             ${state.options?.enableFiveCardCharlie ? '<span class="pc-felt-pill">★ 過五關啟用</span>' : ''}
             <span class="pc-felt-pill" data-motion-anchor="deck">🂠 牌靴剩餘 ${state.shoeRemaining ?? 0} 張</span>
           </div>

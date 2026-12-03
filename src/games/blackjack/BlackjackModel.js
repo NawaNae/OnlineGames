@@ -71,16 +71,18 @@ export class BlackjackModel extends BaseGameModel {
       ? reqPlayers
       : (this.playerCount || 2);
 
-    const reqRounds = Number(options.totalRounds);
-    const totalRounds = reqRounds === 10 || reqRounds === 5
+    const hasReqRounds = options.totalRounds !== undefined && options.totalRounds !== null;
+    const reqRounds = hasReqRounds ? Number(options.totalRounds) : NaN;
+    const totalRounds = (reqRounds === 0 || reqRounds === 5 || reqRounds === 10)
       ? reqRounds
-      : (this.options.totalRounds || 5);
+      : (this.options.totalRounds ?? 5);
     const enableFiveCardCharlie = options.enableFiveCardCharlie !== undefined
       ? Boolean(options.enableFiveCardCharlie)
       : (this.options.enableFiveCardCharlie ?? true);
 
     this.options = { totalRounds, enableFiveCardCharlie };
     this.chips = Array(this.playerCount).fill(INITIAL_CHIPS);
+    this.peakChips = Array(this.playerCount).fill(INITIAL_CHIPS);
     this.resignedSides = [];
     this.winner = null;
     this.round = 1;
@@ -90,7 +92,17 @@ export class BlackjackModel extends BaseGameModel {
     this.lastMoves = [];
     this._reshuffleShoe();
     this._prepareBettingRound();
-    this.lastEvent = `第 1/${this.options.totalRounds} 局開始！請各玩家選擇本局下注籌碼（起始 💰 ${INITIAL_CHIPS}）。`;
+    this.lastEvent = `${this._formatRoundLabel()}開始！請各玩家選擇本局下注籌碼（起始 💰 ${INITIAL_CHIPS}）。`;
+  }
+
+  _isEndless() {
+    return this.options.totalRounds === 0;
+  }
+
+  _formatRoundLabel(roundNum = this.round) {
+    return this._isEndless()
+      ? `第 ${roundNum} 局（無限破產戰）`
+      : `第 ${roundNum}/${this.options.totalRounds} 局`;
   }
 
   _reshuffleShoe() {
@@ -297,11 +309,15 @@ export class BlackjackModel extends BaseGameModel {
       }
 
       this.chips[s] += payout;
+      this.peakChips[s] = Math.max(this.peakChips[s] ?? INITIAL_CHIPS, this.chips[s]);
     }
 
-    const allBroke = active.every((s) => this.chips[s] <= 0);
-    if (this.round >= this.options.totalRounds || allBroke) {
-      this._finalizeMatch(dEval, allBroke);
+    const solventActive = active.filter((s) => this.chips[s] > 0);
+    const allBroke = solventActive.length === 0;
+    const lastSurvivor = this._isEndless() && this.playerCount > 1 && solventActive.length === 1;
+    const reachedRoundLimit = !this._isEndless() && this.round >= this.options.totalRounds;
+    if (reachedRoundLimit || allBroke || lastSurvivor) {
+      this._finalizeMatch(dEval, allBroke, lastSurvivor);
       return;
     }
 
@@ -310,20 +326,24 @@ export class BlackjackModel extends BaseGameModel {
     const dealerSummary = dEval.isBlackjack
       ? '莊家天生 Blackjack (21 點)'
       : (dEval.isBust ? `莊家爆牌 (${dEval.total} 點)` : `莊家最終 ${dEval.total} 點`);
-    this.lastEvent = `第 ${this.round}/${this.options.totalRounds} 局結算：${dealerSummary}。點擊下方進入下一局！`;
+    this.lastEvent = `${this._formatRoundLabel()}結算：${dealerSummary}。點擊下方進入下一局！`;
   }
 
-  _finalizeMatch(dEval = null, allBroke = false) {
+  _finalizeMatch(dEval = null, allBroke = false, lastSurvivor = false) {
     this.phase = 'round_end';
     const active = this._activeSides();
 
     if (this.playerCount === 1) {
       const finalChips = this.chips[0];
+      const peak = Math.max(this.peakChips[0] ?? INITIAL_CHIPS, finalChips);
       const diff = finalChips - INITIAL_CHIPS;
       this.winner = finalChips >= INITIAL_CHIPS ? 0 : 'draw';
       const diffText = diff > 0 ? `獲利 +${diff}` : (diff === 0 ? '打平 ±0' : `虧損 ${diff}`);
-      const endReason = allBroke ? '籌碼歸零，挑戰結束！' : `完成 ${this.round} 局挑戰！`;
-      this.lastEvent = `🏆 ${endReason}最終籌碼 💰 ${finalChips}（${diffText}）。`;
+      const endReason = allBroke
+        ? `第 ${this.round} 局籌碼歸零破產！`
+        : `完成 ${this.round} 局挑戰！`;
+      const peakNote = this._isEndless() ? `（歷史最高 💰 ${peak}）` : `（${diffText}）`;
+      this.lastEvent = `${allBroke ? '💀' : '🏆'} ${endReason}最終籌碼 💰 ${finalChips}${peakNote}。`;
       return;
     }
 
@@ -338,7 +358,11 @@ export class BlackjackModel extends BaseGameModel {
       ? (dEval.isBust ? `莊家爆牌 (${dEval.total} 點) · ` : `莊家 ${dEval.total} 點 · `)
       : '';
     if (this.winner === 'draw') {
-      this.lastEvent = `${dealerPrefix}對局結束！多位玩家並列最高籌碼 💰 ${maxChips}，平手！`;
+      this.lastEvent = allBroke
+        ? `${dealerPrefix}全員同局破產歸零，平手結束！`
+        : `${dealerPrefix}對局結束！多位玩家並列最高籌碼 💰 ${maxChips}，平手！`;
+    } else if (lastSurvivor) {
+      this.lastEvent = `🏆 ${dealerPrefix}血戰 ${this.round} 局！${this.winner + 1} 號位成為最後存活者（💰 ${maxChips}）奪冠！`;
     } else {
       this.lastEvent = `🏆 ${dealerPrefix}對局結束！${this.winner + 1} 號位以最高籌碼 💰 ${maxChips} 獲勝！`;
     }
@@ -477,7 +501,7 @@ export class BlackjackModel extends BaseGameModel {
       if (this.phase !== 'round_end') return { ok: false, error: '目前不在局間結算階段' };
       this.round += 1;
       this._prepareBettingRound();
-      this.lastEvent = `第 ${this.round}/${this.options.totalRounds} 局開始！請各玩家選擇本局下注籌碼。`;
+      this.lastEvent = `${this._formatRoundLabel()}開始！請各玩家選擇本局下注籌碼。`;
       return { ok: true };
     }
 
@@ -515,8 +539,11 @@ export class BlackjackModel extends BaseGameModel {
     }
 
     if (this.phase === 'bet') {
-      if (this._solventActiveSides().length === 0) {
+      const solventCount = this._solventActiveSides().length;
+      if (solventCount === 0) {
         this._finalizeMatch(null, true);
+      } else if (this._isEndless() && this.playerCount > 1 && solventCount === 1) {
+        this._finalizeMatch(null, false, true);
       } else if (this._allSolventLocked()) {
         this._dealRound();
       } else {
@@ -532,24 +559,29 @@ export class BlackjackModel extends BaseGameModel {
   }
 
   getState() {
-    const sideLabels = Array.from({ length: this.playerCount }, (_, i) => `${i + 1} 號位`);
+    const sideLabels = this.playerCount === 1
+      ? ['單人挑戰']
+      : Array.from({ length: this.playerCount }, (_, i) => `${i + 1} 號位`);
     const handEvals = this.hands.map((h) => evaluateBlackjackHand(h));
     const dealerEval = evaluateBlackjackHand(this.dealerHand);
 
     let turnBannerText = null;
     let turnBannerSub = null;
+    const roundLabel = this._formatRoundLabel();
     if (this.winner === null) {
       if (this.phase === 'bet') {
         const solvent = this._solventActiveSides();
         const lockedCount = solvent.filter((s) => this.betLocked[s]).length;
-        turnBannerText = `第 ${this.round}/${this.options.totalRounds} 局 · 下注階段`;
+        turnBannerText = `${roundLabel} · 下注階段`;
         turnBannerSub = `已完成下注：${lockedCount} / ${solvent.length} 人`;
       } else if (this.phase === 'play') {
-        turnBannerText = `第 ${this.round}/${this.options.totalRounds} 局 · 輪到 ${this.turn + 1} 號位行動`;
+        turnBannerText = `${roundLabel} · 輪到 ${this.turn + 1} 號位行動`;
         turnBannerSub = '可選擇要牌 (Hit)、停牌 (Stand) 或首兩張加倍 (Double)';
       } else if (this.phase === 'round_end') {
-        turnBannerText = `第 ${this.round}/${this.options.totalRounds} 局結算完成`;
-        turnBannerSub = `點擊下方按鈕進入第 ${this.round + 1}/${this.options.totalRounds} 局`;
+        turnBannerText = `${roundLabel}結算完成`;
+        turnBannerSub = this._isEndless()
+          ? `點擊下方按鈕進入第 ${this.round + 1} 局`
+          : `點擊下方按鈕進入第 ${this.round + 1}/${this.options.totalRounds} 局`;
       }
     }
 
@@ -562,6 +594,7 @@ export class BlackjackModel extends BaseGameModel {
       phase: this.phase,
       turn: this.turn,
       chips: [...this.chips],
+      peakChips: [...this.peakChips],
       bets: [...this.bets],
       betLocked: [...this.betLocked],
       hands: this.hands.map((h) => cloneCards(h)),
@@ -606,6 +639,7 @@ export class BlackjackModel extends BaseGameModel {
       phase: this.phase,
       turn: this.turn,
       chips: [...this.chips],
+      peakChips: [...this.peakChips],
       bets: [...this.bets],
       betLocked: [...this.betLocked],
       hands: this.hands.map((h) => cloneCards(h)),
@@ -628,14 +662,18 @@ export class BlackjackModel extends BaseGameModel {
     this.playerCount = BJ_VALID_PLAYER_COUNTS.includes(Number(data.playerCount))
       ? Number(data.playerCount)
       : 2;
+    const dRounds = data.options?.totalRounds !== undefined ? Number(data.options.totalRounds) : NaN;
     this.options = {
-      totalRounds: Number(data.options?.totalRounds) === 10 ? 10 : 5,
+      totalRounds: (dRounds === 0 || dRounds === 5 || dRounds === 10) ? dRounds : 5,
       enableFiveCardCharlie: data.options?.enableFiveCardCharlie ?? true,
     };
     this.round = data.round ?? 1;
     this.phase = data.phase || 'bet';
     this.turn = data.turn ?? 0;
     this.chips = [...(data.chips || Array(this.playerCount).fill(INITIAL_CHIPS))];
+    this.peakChips = Array.isArray(data.peakChips) && data.peakChips.length === this.playerCount
+      ? [...data.peakChips]
+      : this.chips.map((c) => Math.max(INITIAL_CHIPS, c));
     this.bets = [...(data.bets || Array(this.playerCount).fill(0))];
     this.betLocked = [...(data.betLocked || Array(this.playerCount).fill(false))];
     this.hands = (data.hands || Array.from({ length: this.playerCount }, () => [])).map((h) => cloneCards(h));

@@ -473,16 +473,18 @@ export const GAME_REGISTRY = [
       },
       {
         key: 'totalRounds',
-        label: '比賽局數',
+        label: '賽制模式',
         type: 'segmented',
         options: [
+          { value: 0, label: '無限破產戰' },
           { value: 5, label: '5 局快賽' },
           { value: 10, label: '10 局標準' },
         ],
+        description: '「無限破產戰」不限局數，單人可暢玩至籌碼歸零為止，多人則血戰至僅剩最後 1 位存活者奪冠！',
       },
     ],
-    tags: ['單零輪盤', '紅黑綠', '唯一綠0', '1-4人籌碼戰'],
-    summary: '經典歐式單零輪盤（18 紅、18 黑、僅 1 格綠 0）！流暢轉盤與象牙球落袋動畫，支援紅/黑/綠(0)、單雙大小打數與 0–36 直押，每局逐筆拆解命中原因與賠率。',
+    tags: ['單零輪盤', '1-4人可單機', '無限破產戰', '紅黑綠0'],
+    summary: '經典歐式單零輪盤（18 紅、18 黑、僅 1 格綠 0）！支援 1 人單機暢玩與 2–4 人籌碼對戰，內建無限破產戰、流暢轉盤落袋動畫與逐筆賠率拆解。',
     previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
       <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-felt-fill)" stroke="var(--border-strong)"/>
       <circle cx="60" cy="38" r="25" fill="#3b1d0c" stroke="#f59e0b" stroke-width="2"/>
@@ -609,12 +611,14 @@ export const GAME_REGISTRY = [
       },
       {
         key: 'totalRounds',
-        label: '比賽局數',
+        label: '賽制模式',
         type: 'segmented',
         options: [
+          { value: 0, label: '無限破產戰' },
           { value: 5, label: '5 局快賽' },
           { value: 10, label: '10 局標準' },
         ],
+        description: '「無限破產戰」不限局數，單人可一路暢玩至籌碼歸零破產為止，多人則血戰至最後 1 位存活者奪冠！',
       },
       {
         key: 'enableFiveCardCharlie',
@@ -623,8 +627,8 @@ export const GAME_REGISTRY = [
         description: '開啟後，補滿 5 張手牌且點數 ≤ 21 即達成過五關，直接勝過莊家！',
       },
     ],
-    tags: ['撲克牌', '1-4人對決', '過五關', '籌碼下注'],
-    summary: '經典賭桌 21 點！支援 1–4 人同桌下注對抗莊家，完整實作要牌、停牌、加倍下注、Natural 3:2 賠率與過五關。',
+    tags: ['撲克牌', '1-4人可單機', '無限破產戰', '過五關'],
+    summary: '經典賭桌 21 點！支援 1 人單機暢玩與 2–4 人同桌下注對抗莊家，完整實作無限破產戰、要牌、停牌、加倍下注、Natural 3:2 賠率與過五關。',
     previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
       <rect x="8" y="8" width="104" height="60" rx="6" fill="var(--svg-felt-fill)" stroke="var(--border-strong)"/>
       <g transform="rotate(-7 43 38)">

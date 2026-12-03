@@ -442,7 +442,7 @@ export class RouletteView {
 
       let statusText = '';
       if (resigned) statusText = '已退出';
-      else if (broke) statusText = '籌碼歸零';
+      else if (broke) statusText = '💀 破產淘汰';
       else if (this._spinning) statusText = `已押 $${sideStake} · 轉盤中…`;
       else if (state.phase === 'bet') {
         statusText = state.betLocked?.[s]
@@ -567,7 +567,7 @@ export class RouletteView {
           <div class="rl-breakdowns-wrap">${playerBreakdowns}</div>
           ${state.phase === 'round_end' && state.winner === null && !isSpectator ? `
             <div class="rl-next-row">
-              <button type="button" class="btn btn-primary" data-action="next-round">🎡 進入第 ${state.round + 1}/${state.options.totalRounds} 局</button>
+              <button type="button" class="btn btn-primary" data-action="next-round">🎡 ${state.options?.totalRounds === 0 ? `進入第 ${state.round + 1} 局` : `進入第 ${state.round + 1}/${state.options.totalRounds} 局`}</button>
             </div>
           ` : ''}
         </div>
@@ -712,6 +712,13 @@ export class RouletteView {
       ? '🎡 輪盤旋轉中…等待象牙球落定！'
       : this._resolveEventText(state.lastEvent, state, nameOf);
 
+    const isEndless = state.options?.totalRounds === 0;
+    const roundTagText = isEndless ? `第 ${state.round} 局 · ♾️ 無限破產戰` : `第 ${state.round} / ${state.options.totalRounds} 局`;
+    const miniRoundTagText = isEndless ? `第 ${state.round} 局 · 無限破產戰` : `第 ${state.round}/${state.options.totalRounds} 局`;
+    const soloPeakTag = isEndless && n === 1
+      ? `<span class="rl-wheel-spec-tag">🏆 歷史最高 💰 $${state.peakChips?.[0] ?? 1000}</span>`
+      : '';
+
     const isPortraitSpotlight = this._isPortraitSpotlight();
     this.tableEl.classList?.toggle('is-portrait-spotlight', isPortraitSpotlight);
 
@@ -748,7 +755,7 @@ export class RouletteView {
         ${renderPlayerHudStrip(hudItems)}
         <div class="rl-mini-wheel-bar">
           <div class="rl-mini-bar-left">
-            <span class="tag">第 ${state.round}/${state.options.totalRounds} 局</span>
+            <span class="tag">${miniRoundTagText}</span>
             <div class="rl-beads-row">${historyHtml}</div>
           </div>
           <button type="button" class="btn btn-sm rl-peek-btn" data-action="open-wheel-peek">🎡 輪盤</button>
@@ -764,7 +771,8 @@ export class RouletteView {
     this.tableEl.innerHTML = `
       ${renderPlayerHudStrip(hudItems)}
       <div class="fixed-action-dock">
-        <span class="tag">第 ${state.round} / ${state.options.totalRounds} 局</span>
+        <span class="tag">${roundTagText}</span>
+        ${soloPeakTag}
         <span class="rl-wheel-spec-tag">單零輪盤：18 紅 · 18 黑 · 僅 1 綠 (0)</span>
         <span class="dock-status-text">${escapeHtml(resolvedLog)}</span>
       </div>
