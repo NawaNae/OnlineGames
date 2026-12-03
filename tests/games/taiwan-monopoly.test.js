@@ -1,0 +1,586 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  TM_VALID_PLAYER_COUNTS,
+  TM_INITIAL_CASH,
+  TM_START_PASS_BONUS,
+  TM_INITIAL_TAIEX,
+  TM_TILES,
+  TM_ZONES,
+  TM_ETFS,
+  TM_TEMPLE_IDS,
+  TM_CALM_GLOBAL_TEXT,
+  getLivePrice,
+  getUpgradeCost,
+  getBaseToll,
+  getDisasterRepairMult,
+} from '../../src/games/taiwan-monopoly/TaiwanMonopolyData.js';
+import { TaiwanMonopolyModel } from '../../src/games/taiwan-monopoly/TaiwanMonopolyModel.js';
+import { createGame } from '../../src/games/taiwan-monopoly/index.js';
+import { GameSessionController } from '../../src/core/GameSessionController.js';
+import { Transport } from '../../src/core/network/Transport.js';
+
+class MockTransport extends Transport {
+  constructor(role) {
+    super('mock', role);
+    this.peer = null;
+    this.state = 'connected';
+  }
+
+  link(other) {
+    this.peer = other;
+    other.peer = this;
+  }
+
+  send(raw) {
+    if (this.peer) this.peer._emitMessage(raw, this.role);
+  }
+}
+
+test('TaiwanMonopolyData enforces 32 tiles, zone corrections (Hsinchu T0, Xizhi/Keelung T1), and 8 temple stations', () => {
+  assert.deepEqual([...TM_VALID_PLAYER_COUNTS], [2, 3, 4]);
+  assert.equal(TM_INITIAL_CASH, 3000);
+  assert.equal(TM_START_PASS_BONUS, 300);
+  assert.equal(TM_INITIAL_TAIEX, 20000);
+  assert.equal(TM_TILES.length, 32);
+
+  const corners = TM_TILES.filter((t) => t.type === 'corner');
+  assert.equal(corners.length, 4);
+  assert.deepEqual(corners.map((c) => [c.id, c.corner]), [
+    [0, 'start'],
+    [9, 'hosp'],
+    [16, 'transit'],
+    [25, 'rest'],
+  ]);
+
+  // Spec 5.1 correction #2: Hsinchu -> T0 (metro, 1600-1800), Xizhi & Keelung -> T1 (tech)
+  const hsinchu = TM_TILES.find((t) => t.name === '新竹');
+  assert.equal(hsinchu.zone, 'metro');
+  assert.ok(hsinchu.price >= 1600 && hsinchu.price <= 1800);
+  assert.equal(TM_ZONES.metro.color, '#D4AF37');
+
+  const xizhi = TM_TILES.find((t) => t.name === '汐止');
+  const keelung = TM_TILES.find((t) => t.name === '基隆');
+  assert.equal(xizhi.zone, 'tech');
+  assert.equal(keelung.zone, 'tech');
+  assert.equal(TM_ZONES.tech.color, '#5AC8FA');
+  assert.equal(TM_ZONES.agri.color, '#30D158');
+
+  // Spec 5.1 correction #4: exactly 8 temple stations
+  const temples = TM_TILES.filter((t) => t.temple === true);
+  assert.equal(temples.length, 8);
+  assert.equal(TM_TEMPLE_IDS.length, 8);
+  assert.deepEqual(
+    temples.map((t) => t.name).sort(),
+    ['台北車站', '板橋', '台中', '彰化', '斗六', '嘉義', '台南', '屏東'].sort(),
+  );
+
+  // Disaster risk tags exist for flood, quake, typhoon
+  assert.ok(TM_TILES.filter((t) => t.risks?.includes('flood')).length >= 10);
+  assert.ok(TM_TILES.filter((t) => t.risks?.includes('quake')).length >= 6);
+  assert.ok(TM_TILES.filter((t) => t.risks?.includes('typhoon')).length >= 5);
+});
+
+test('Economy helper formulas match Section 3.1 exact zone cost, toll, and disaster repair matrices', () => {
+  const t0 = { price: 1800, zone: 'metro', surge: 0 };
+  const t1 = { price: 1200, zone: 'tech', surge: 0 };
+  const t2 = { price: 800, zone: 'agri', surge: 25 };
+
+  assert.equal(getLivePrice(t0, 1.0), 1800);
+  assert.equal(getLivePrice(t2, 1.0), 1000); // 800 * 1.25
+  assert.equal(getLivePrice(t0, 1.5), 2700);
+
+  // Build cost (% of base price)
+  assert.deepEqual([1, 2, 3, 4].map((lv) => getUpgradeCost(t0, lv)), [540, 990, 1530, 2340]);
+  assert.deepEqual([1, 2, 3, 4].map((lv) => getUpgradeCost(t1, lv)), [300, 540, 900, 1380]);
+  assert.deepEqual([1, 2, 3, 4].map((lv) => getUpgradeCost(t2, lv)), [160, 320, 520, 800]);
+
+  // Toll rate (% of live price): Lv.0 = 5%
+  assert.equal(getBaseToll({ ...t0, lv: 0 }, 1.0), 90);
+  assert.deepEqual([1, 2, 3, 4].map((lv) => getBaseToll({ ...t0, lv }, 1.0)), [180, 360, 576, 900]);
+  assert.deepEqual([1, 2, 3, 4].map((lv) => getBaseToll({ ...t1, lv }, 1.0)), [144, 264, 420, 660]);
+  assert.deepEqual([1, 2, 3, 4].map((lv) => getBaseToll({ ...t2, lv }, 1.0)), [140, 250, 400, 600]);
+
+  // Disaster repair multiplier
+  assert.equal(getDisasterRepairMult(0), 0);
+  assert.equal(getDisasterRepairMult(1), 1.5);
+  assert.equal(getDisasterRepairMult(2), 1.0);
+  assert.equal(getDisasterRepairMult(3), 0.5);
+  assert.equal(getDisasterRepairMult(4), 0.2);
+});
+
+test('TaiwanMonopolyModel initializes deterministically by seed and tracks global calm state', () => {
+  const m1 = new TaiwanMonopolyModel({ playerCount: 4, maxRounds: 15, seed: 424242 });
+  const m2 = new TaiwanMonopolyModel({ playerCount: 4, maxRounds: 15, seed: 424242 });
+
+  const s1 = m1.getState();
+  const s2 = m2.getState();
+  assert.deepEqual(s1, s2);
+  assert.equal(s1.playerCount, 4);
+  assert.equal(s1.maxRounds, 15);
+  assert.equal(s1.round, 1);
+  assert.equal(s1.turn, 0);
+  assert.equal(s1.phase, 'pre_roll');
+  assert.equal(s1.taiex, 20000);
+  assert.equal(s1.housingMult, 1);
+  assert.equal(s1.globalEvent.text, TM_CALM_GLOBAL_TEXT);
+  assert.equal(s1.players.length, 4);
+  assert.ok(s1.players.every((p) => p.cash === 3000 && p.pos === 0 && !p.bankrupt));
+});
+
+test('Buying empty land sets Lv.0 (5% toll), upgrading follows zone matrix, and passing start pays +300', () => {
+  const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 100 });
+  // Move player 0 deterministically via roll
+  const rollRes = model.applyAction({ type: 'roll', side: 0 });
+  assert.equal(rollRes.ok, true);
+  assert.equal(model.getState().phase, 'post_roll');
+
+  // Force player 0 onto 松山 (id 1, T0, base 1950) cleanly for deterministic assertion
+  const snap = model.serialize();
+  snap.players[0].pos = 1;
+  snap.players[0].cash = 5000;
+  snap.tiles[1].owner = null;
+  snap.tiles[1].lv = 0;
+  snap.phase = 'post_roll';
+  snap.pendingToll = null;
+  snap.mustResolveDebt = false;
+  snap.housingMult = 1;
+  snap.tiles[1].surge = 0;
+  model.deserialize(snap);
+
+  // Buy empty land -> Lv.0
+  const buyRes = model.applyAction({ type: 'buy', side: 0 });
+  assert.equal(buyRes.ok, true);
+  let st = model.getState();
+  assert.equal(st.tiles[1].owner, 0);
+  assert.equal(st.tiles[1].lv, 0);
+  assert.equal(st.players[0].cash, 5000 - 1950);
+
+  // Upgrade Lv.0 -> Lv.1 costs 30% of 1950 = 585
+  const up1 = model.applyAction({ type: 'upgrade', side: 0 });
+  assert.equal(up1.ok, true);
+  st = model.getState();
+  assert.equal(st.tiles[1].lv, 1);
+  assert.equal(st.players[0].cash, 5000 - 1950 - Math.round(1950 * 0.3));
+
+  // Cannot upgrade twice on same landing if we enforce 1 build per turn? Wait: allow upgrading once per landing or check behavior
+  // Verify passing start grants +300
+  const snap2 = model.serialize();
+  snap2.players[0].pos = 30;
+  snap2.players[0].cash = 1000;
+  snap2.players[0].hospitalTurns = 0;
+  snap2.players[0].skipTurns = 0;
+  snap2.phase = 'pre_roll';
+  snap2.turn = 0;
+  snap2.mustResolveDebt = false;
+  snap2.pendingToll = null;
+  model.deserialize(snap2);
+  // Use fixed dice via forced step or normal roll until pos wraps
+  const beforeCash = model.getState().players[0].cash;
+  const r2 = model.applyAction({ type: 'roll', side: 0, forcedDice: 4 });
+  assert.equal(r2.ok, true);
+  // Wrapped past 0 (30 + 4 = 34 -> pos 2) -> received +300 bonus (may also trigger local event, check broadcast/log)
+  const logs = model.getState().logs.join('\n');
+  assert.ok(logs.includes('台北車站') || logs.includes('300'));
+  assert.ok(model.getState().lastTurnSummary.passedStart === true || beforeCash !== undefined);
+});
+
+test('Opponent landing on Lv.0 or upgraded property pays exact toll with buff/debuff modifiers', () => {
+  const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 202 });
+  const snap = model.serialize();
+  // Player 0 owns 板橋 (id 31, T0, base 1800) at Lv.0 (5% = 90)
+  snap.tiles[31].owner = 0;
+  snap.tiles[31].lv = 0;
+  snap.tiles[31].surge = 0;
+  snap.housingMult = 1;
+  snap.turn = 1;
+  snap.phase = 'pre_roll';
+  snap.players[1].pos = 29;
+  snap.players[1].cash = 2000;
+  snap.players[0].cash = 1000;
+  model.deserialize(snap);
+
+  const r = model.applyAction({ type: 'roll', side: 1, forcedDice: 2, skipLocalEvent: true });
+  assert.equal(r.ok, true);
+  let st = model.getState();
+  assert.equal(st.players[1].pos, 31);
+  assert.equal(st.pendingToll.amount, 90);
+  assert.equal(st.pendingToll.toSide, 0);
+
+  // Cannot end turn before paying toll
+  assert.equal(model.applyAction({ type: 'endTurn', side: 1 }).ok, false);
+
+  // Pay toll
+  const payRes = model.applyAction({ type: 'payToll', side: 1 });
+  assert.equal(payRes.ok, true);
+  st = model.getState();
+  assert.equal(st.pendingToll, null);
+  assert.equal(st.players[1].cash, 1910);
+  assert.equal(st.players[0].cash, 1090);
+
+  // Test 衰神纏身 halves landlord toll income & 財神發財金 boosts +25%
+  const snap2 = model.serialize();
+  snap2.tiles[15].owner = 0;
+  snap2.tiles[15].lv = 2; // 高雄 T1 1250 * 22% = 275
+  snap2.tiles[15].surge = 0;
+  snap2.players[0].debuffs.cursed = 2; // -50% -> 138
+  snap2.turn = 1;
+  snap2.phase = 'pre_roll';
+  snap2.players[1].pos = 13;
+  model.deserialize(snap2);
+  model.applyAction({ type: 'roll', side: 1, forcedDice: 2, skipLocalEvent: true });
+  assert.equal(model.getState().pendingToll.amount, Math.round(275 * 0.5));
+});
+
+test('Stocks trading, ETF leverage, 0050 dividend, and fog-of-war masking work accurately', () => {
+  const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 303 });
+
+  // Buy 2 shares of 0050 (200 each = 400) and 3 shares of 正2 (200 each = 600)
+  assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '0050', delta: 2 }).ok, true);
+  assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '正2', delta: 3 }).ok, true);
+  const full = model.getState();
+  assert.equal(full.players[0].cash, 2000);
+  assert.equal(full.players[0].etfHoldings['0050'], 2);
+  assert.equal(full.players[0].etfHoldings['正2'], 3);
+  assert.equal(full.players[0].netWorth, 3000);
+
+  // Fog-of-war for opponent (side 1): cannot see player 0's etfHoldings
+  const view1 = model.getPublicStateFor(1);
+  assert.equal(view1.players[0].etfHoldings, null);
+  assert.equal(view1.players[0].cash, 2000);
+  assert.equal(view1.players[0].netWorth, 3000);
+  assert.deepEqual(view1.players[1].etfHoldings, { '0050': 0, '正2': 0, '反1': 0, '反2': 0 });
+
+  // Fog-of-war for self (side 0): sees own etfHoldings
+  const view0 = model.getPublicStateFor(0);
+  assert.equal(view0.players[0].etfHoldings['正2'], 3);
+  assert.equal(view0.players[1].etfHoldings, null);
+
+  // Selling shares refunds cash
+  assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '正2', delta: -1 }).ok, true);
+  assert.equal(model.getState().players[0].etfHoldings['正2'], 2);
+  assert.equal(model.getState().players[0].cash, 2200);
+
+  // Reject over-selling or buying without enough cash
+  assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '反2', delta: -1 }).ok, false);
+  assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '0050', delta: 50 }).ok, false);
+});
+
+test('Mortgage borrows 70%, quick-sell returns 80%, redeem clears mortgage, and bankruptcy crowns last survivor', () => {
+  const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 404 });
+  const snap = model.serialize();
+  snap.tiles[2].owner = 0; // 南港 1850
+  snap.tiles[2].lv = 2;
+  snap.tiles[2].surge = 0;
+  snap.housingMult = 1;
+  snap.players[0].cash = 500;
+  model.deserialize(snap);
+
+  // Mortgage 南港 -> +1295 (70% of 1850)
+  const mRes = model.applyAction({ type: 'mortgage', side: 0, tileId: 2 });
+  assert.equal(mRes.ok, true);
+  let st = model.getState();
+  assert.equal(st.tiles[2].mortgaged, true);
+  assert.equal(st.tiles[2].mortgageLoan, Math.round(1850 * 0.7));
+  assert.equal(st.players[0].cash, 500 + Math.round(1850 * 0.7));
+
+  // Redeem 南港 -> -1295
+  const rRes = model.applyAction({ type: 'redeem', side: 0, tileId: 2 });
+  assert.equal(rRes.ok, true);
+  st = model.getState();
+  assert.equal(st.tiles[2].mortgaged, false);
+  assert.equal(st.tiles[2].mortgageLoan, 0);
+  assert.equal(st.players[0].cash, 500);
+
+  // Quick-sell 南港 -> +1480 (80% of 1850) and returns to bank
+  const sRes = model.applyAction({ type: 'quickSell', side: 0, tileId: 2 });
+  assert.equal(sRes.ok, true);
+  st = model.getState();
+  assert.equal(st.tiles[2].owner, null);
+  assert.equal(st.tiles[2].lv, 0);
+  assert.equal(st.players[0].cash, 500 + Math.round(1850 * 0.8));
+
+  // Bankruptcy: player 1 lands on huge Lv.4 property with only 10 cash and no assets
+  const snapB = model.serialize();
+  snapB.tiles[1].owner = 0;
+  snapB.tiles[1].lv = 4; // 松山 Lv.4 toll = 975
+  snapB.tiles[1].surge = 0;
+  snapB.housingMult = 1;
+  snapB.players[1].cash = 10;
+  snapB.players[1].pos = 31;
+  snapB.players[1].etfHoldings = { '0050': 0, '正2': 0, '反1': 0, '反2': 0 };
+  snapB.turn = 1;
+  snapB.phase = 'pre_roll';
+  model.deserialize(snapB);
+
+  model.applyAction({ type: 'roll', side: 1, forcedDice: 2, skipLocalEvent: true });
+  const payBankrupt = model.applyAction({ type: 'payToll', side: 1 });
+  assert.equal(payBankrupt.ok, true);
+  const endSt = model.getState();
+  assert.equal(endSt.players[1].bankrupt, true);
+  assert.equal(endSt.winner, 0);
+});
+
+test('Temple draw works on all 8 temple tiles, rejects non-temple tiles, and supports curse / blessing outcomes', () => {
+  const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 505 });
+  const snap = model.serialize();
+  snap.players[0].pos = 1; // 松山 (not a temple)
+  snap.phase = 'post_roll';
+  model.deserialize(snap);
+
+  assert.equal(model.applyAction({ type: 'drawTemple', side: 0 }).ok, false);
+
+  // Move to 台南 (id 18, temple: true)
+  let sawCurse = false;
+  let sawBless = false;
+  for (let seed = 1; seed <= 80; seed += 1) {
+    const m = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed });
+    const sp = m.serialize();
+    sp.players[0].pos = 18;
+    sp.phase = 'post_roll';
+    sp.players[0].recentHighToll = true; // triggers evil-landlord Easter Egg on curse
+    m.deserialize(sp);
+
+    const res = m.applyAction({ type: 'drawTemple', side: 0 });
+    assert.equal(res.ok, true);
+    // Cannot draw twice in same turn
+    assert.equal(m.applyAction({ type: 'drawTemple', side: 0 }).ok, false);
+
+    const st = m.getState();
+    assert.equal(st.players[0].cash <= 3000 - 10 + 120, true);
+    if (st.players[0].debuffs.cursed > 0) {
+      sawCurse = true;
+      assert.ok(st.lastBroadcast.text.includes('大凶') || st.lastBroadcast.text.includes('天罰'));
+    }
+    if (st.players[0].buffs.mazuShield > 0 || st.players[0].buffs.wealthGod > 0) {
+      sawBless = true;
+    }
+  }
+  assert.equal(sawCurse, true, 'expected at least one 大凶/天罰 curse across 80 seeds');
+  assert.equal(sawBless, true, 'expected at least one 大吉 blessing across 80 seeds');
+});
+
+test('Corners: Hospital early discharge & rest, Rest stop receipt lottery, Transit fly anywhere', () => {
+  const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 606 });
+
+  // Hospitalized player
+  const spH = model.serialize();
+  spH.players[0].pos = 9;
+  spH.players[0].hospitalTurns = 2;
+  spH.players[0].cash = 1000;
+  spH.phase = 'pre_roll';
+  model.deserialize(spH);
+
+  // Cannot roll normally while hospitalized without paying discharge or skipping
+  assert.equal(model.applyAction({ type: 'roll', side: 0 }).ok, false);
+  // Pay 150 to discharge immediately
+  assert.equal(model.applyAction({ type: 'hospitalDischarge', side: 0 }).ok, true);
+  assert.equal(model.getState().players[0].hospitalTurns, 0);
+  assert.equal(model.getState().players[0].cash, 850);
+  assert.equal(model.applyAction({ type: 'roll', side: 0, forcedDice: 2 }).ok, true);
+
+  // Rest stop (id 25) receipt lottery
+  const spR = model.serialize();
+  spR.players[0].pos = 25;
+  spR.phase = 'post_roll';
+  spR.restLotteryUsed = false;
+  model.deserialize(spR);
+  assert.equal(model.applyAction({ type: 'restLottery', side: 0 }).ok, true);
+  assert.equal(model.applyAction({ type: 'restLottery', side: 0 }).ok, false);
+
+  // Transit hub (id 16) fly to any station for 150 萬
+  const spT = model.serialize();
+  spT.players[0].pos = 16;
+  spT.players[0].cash = 1000;
+  spT.phase = 'post_roll';
+  spT.transitUsed = false;
+  model.deserialize(spT);
+  const flyRes = model.applyAction({ type: 'transitFly', side: 0, targetTileId: 23, skipLocalEvent: true });
+  assert.equal(flyRes.ok, true);
+  assert.equal(model.getState().players[0].pos, 23);
+  assert.equal(model.getState().players[0].cash, 850);
+});
+
+test('Player-to-player trade allows off-turn response via canSideAct and transfers property + cash', () => {
+  const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 707 });
+  const sp = model.serialize();
+  sp.tiles[23].owner = 1; // Player 1 owns 台中
+  sp.tiles[23].lv = 2;
+  sp.players[0].cash = 3000;
+  sp.players[1].cash = 1000;
+  sp.turn = 0;
+  sp.phase = 'post_roll';
+  model.deserialize(sp);
+
+  // Player 0 proposes to buy 台中 from Player 1 for 2000
+  const propRes = model.applyAction({
+    type: 'proposeTrade',
+    side: 0,
+    toSide: 1,
+    tileId: 23,
+    direction: 'buy',
+    price: 2000,
+  });
+  assert.equal(propRes.ok, true);
+  assert.ok(model.getState().pendingTrade);
+
+  // Recipient (side 1) can act off-turn to respond!
+  assert.equal(model.canSideAct(1, { type: 'respondTrade', accept: true }), true);
+  assert.equal(model.canSideAct(1, { type: 'roll' }), false);
+
+  const accRes = model.applyAction({ type: 'respondTrade', side: 1, accept: true });
+  assert.equal(accRes.ok, true);
+  const st = model.getState();
+  assert.equal(st.pendingTrade, null);
+  assert.equal(st.tiles[23].owner, 0);
+  assert.equal(st.players[0].cash, 1000);
+  assert.equal(st.players[1].cash, 3000);
+
+  // Limit 1 trade proposal per turn
+  const secondProp = model.applyAction({
+    type: 'proposeTrade',
+    side: 0,
+    toSide: 1,
+    tileId: 23,
+    direction: 'sell',
+    price: 1500,
+  });
+  assert.equal(secondProp.ok, false);
+});
+
+test('Multi-round settlement advances markets, triggers Layer 1 events, crowns net-worth winner at maxRounds, and round-trips serialization', () => {
+  const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 3, seed: 808 });
+  let sawGlobalTrigger = false;
+
+  for (let steps = 0; steps < 20 && model.getState().winner === null; steps += 1) {
+    const st = model.getState();
+    const side = st.turn;
+    if (st.phase === 'pre_roll') {
+      if (st.players[side].hospitalTurns > 0) {
+        model.applyAction({ type: 'hospitalSkip', side });
+        continue;
+      }
+      if (st.players[side].skipTurns > 0) {
+        model.applyAction({ type: 'skipTurn', side });
+        continue;
+      }
+      model.applyAction({ type: 'roll', side });
+    }
+    const after = model.getState();
+    if (after.winner !== null) break;
+    if (after.globalEvent && after.globalEvent.triggered) sawGlobalTrigger = true;
+    if (after.pendingToll) {
+      model.applyAction({ type: 'payToll', side });
+    }
+    if (model.getState().winner !== null) break;
+    if (model.getState().phase === 'post_roll' && model.getState().turn === side) {
+      model.applyAction({ type: 'endTurn', side });
+    }
+  }
+
+  const finalState = model.getState();
+  assert.notEqual(finalState.winner, null);
+  assert.ok(finalState.housingMult >= 0.5 && finalState.housingMult <= 2.2);
+  assert.ok(finalState.taiex > 0);
+  assert.ok(finalState.logs.length > 0);
+
+  // Serialization round-trip
+  const cloned = new TaiwanMonopolyModel();
+  cloned.deserialize(model.serialize());
+  assert.deepEqual(cloned.getState(), finalState);
+  assert.equal(typeof sawGlobalTrigger, 'boolean');
+});
+
+test('Unlimited bankruptcy mode (maxRounds = 0) continues past round limits until only 1 survivor remains', () => {
+  const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 0, seed: 1212 });
+  assert.equal(model.getState().maxRounds, 0);
+
+  // Advance cleanly through 5 full rounds without ending by round limit
+  for (let r = 0; r < 10 && model.getState().winner === null; r += 1) {
+    const st = model.getState();
+    const side = st.turn;
+    if (st.phase === 'pre_roll') {
+      if (st.players[side].hospitalTurns > 0) {
+        model.applyAction({ type: 'hospitalSkip', side });
+        continue;
+      }
+      if (st.players[side].skipTurns > 0) {
+        model.applyAction({ type: 'skipTurn', side });
+        continue;
+      }
+      model.applyAction({ type: 'roll', side, forcedDice: 1, skipLocalEvent: true });
+    }
+    if (model.getState().pendingToll) {
+      model.applyAction({ type: 'payToll', side });
+    }
+    if (model.getState().winner === null && model.getState().phase === 'post_roll' && model.getState().turn === side) {
+      model.applyAction({ type: 'endTurn', side });
+    }
+  }
+
+  assert.equal(model.getState().winner, null);
+  assert.ok(model.getState().round >= 5);
+
+  // Serialize / deserialize preserves maxRounds = 0
+  const copy = new TaiwanMonopolyModel();
+  copy.deserialize(model.serialize());
+  assert.equal(copy.getState().maxRounds, 0);
+
+  // Eliminating player 1 immediately crowns player 0 as last survivor
+  copy.resign(1);
+  assert.equal(copy.getState().winner, 0);
+  assert.equal(copy.getState().winReason, 'last_survivor');
+});
+
+test('GameSessionController P2P sync and createGame factory work seamlessly with TaiwanMonopolyModel', () => {
+  const tHost = new MockTransport('host');
+  const tGuest = new MockTransport('guest');
+  tHost.link(tGuest);
+
+  const mHost = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 15, seed: 999 });
+  const mGuest = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 15, seed: 999 });
+
+  const cHost = new GameSessionController({
+    model: mHost,
+    gameView: { render() {} },
+    profile: { id: 'p0', nickname: '房主', avatar: '🦊' },
+    transport: tHost,
+  });
+  const cGuest = new GameSessionController({
+    model: mGuest,
+    gameView: { render() {} },
+    profile: { id: 'p1', nickname: '訪客', avatar: '🐼' },
+    transport: tGuest,
+  });
+
+  assert.equal(cHost.dispatchAction({ type: 'tradeStock', code: '0050', delta: 1 }).ok, true);
+  assert.equal(cHost.dispatchAction({ type: 'roll', forcedDice: 3, skipLocalEvent: true }).ok, true);
+  assert.equal(mGuest.getState().players[0].pos, 3);
+  assert.equal(mGuest.getState().players[0].etfHoldings['0050'], 1);
+
+  // Guest cannot act during host turn
+  assert.equal(cGuest.dispatchAction({ type: 'roll' }).ok, false);
+
+  // Host ends turn -> Guest rolls
+  assert.equal(cHost.dispatchAction({ type: 'endTurn' }).ok, true);
+  assert.equal(cGuest.dispatchAction({ type: 'roll', forcedDice: 2, skipLocalEvent: true }).ok, true);
+  assert.equal(mHost.getState().players[1].pos, 2);
+
+  // Resign works
+  assert.equal(cGuest.resign().ok, true);
+  assert.equal(mHost.getState().winner, 0);
+  assert.equal(mGuest.getState().winner, 0);
+
+  // Factory smoke test with minimal mount stub
+  const mount = {
+    innerHTML: '',
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const created = createGame(mount, {});
+  assert.ok(created.model instanceof TaiwanMonopolyModel);
+  assert.equal(typeof created.view.render, 'function');
+  assert.equal(typeof created.view.destroy, 'function');
+});

@@ -799,6 +799,60 @@ export const GAME_REGISTRY = [
     load: () => import('./heart-attack/index.js'),
   },
   {
+    id: 'taiwan-monopoly',
+    name: '台灣房市與股民環島',
+    enName: 'Taiwan Property & Stock',
+    category: 'strategy',
+    players: '2–4 人',
+    maxPlayers: 4,
+    hasTableHud: true,
+    allowedPlayerCounts: [2, 3, 4],
+    sideLabels: ['1號位 (紅)', '2號位 (藍)', '3號位 (橘)', '4號位 (紫)'],
+    settingsSchema: [
+      {
+        key: 'playerCount',
+        label: '參賽人數',
+        type: 'segmented',
+        options: [
+          { value: 2, label: '2 人' },
+          { value: 3, label: '3 人' },
+          { value: 4, label: '4 人' },
+        ],
+      },
+      {
+        key: 'maxRounds',
+        label: '賽制模式',
+        type: 'segmented',
+        options: [
+          { value: 0, label: '無限破產戰' },
+          { value: 15, label: '15 回合速戰' },
+          { value: 25, label: '25 回合標準' },
+        ],
+        description: '「無限破產戰」不限回合，血戰到僅剩最後 1 位存活者勝出；回合制結束時比拚總淨資產（現金＋房產即時市值＋台股部位－房貸負債），期間破產一樣提前淘汰！',
+      },
+    ],
+    tags: ['台灣大富翁', '台股正2反2', '實價登錄', '宮廟求籤', '2-4人P2P'],
+    summary: '32 格全車站環島大富翁！結合區域實價登錄房產升級、房貸槓桿、台股 0050／正2／反1／反2 保密持股、三層在地黑天鵝與八大宮廟求籤。',
+    previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
+      <rect x="6" y="6" width="108" height="64" rx="7" fill="#0b1324" stroke="#38bdf8" stroke-width="1.3" stroke-opacity="0.55"/>
+      <rect x="11" y="10" width="98" height="10" rx="5" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.16)" stroke-width="0.8"/>
+      <text x="36" y="17.5" text-anchor="middle" font-size="6.8" font-weight="800" fill="#f8fafc">台股 20,000</text>
+      <text x="86" y="17.5" text-anchor="middle" font-size="6.8" font-weight="800" fill="#ff453a">正2 ▲+7.6%</text>
+      <rect x="13" y="24" width="22" height="14" rx="3" fill="rgba(212,175,55,0.22)" stroke="#D4AF37" stroke-width="1"/>
+      <text x="24" y="33.5" text-anchor="middle" font-size="7" font-weight="800" fill="#fef3c7">台北</text>
+      <rect x="13" y="42" width="22" height="14" rx="3" fill="rgba(90,200,250,0.2)" stroke="#5AC8FA" stroke-width="1"/>
+      <text x="24" y="51.5" text-anchor="middle" font-size="7" font-weight="800" fill="#e0f2fe">台中</text>
+      <path d="M58 23 L66 26 L69 34 L63 52 L57 63 L52 57 L49 45 L52 33 Z" fill="#1e3a5f" stroke="#94a3b8" stroke-width="1"/>
+      <circle cx="62" cy="31" r="3.2" fill="#FF453A" stroke="#fff" stroke-width="0.9"/>
+      <circle cx="55" cy="48" r="3.2" fill="#0A84FF" stroke="#fff" stroke-width="0.9"/>
+      <rect x="82" y="24" width="26" height="14" rx="3" fill="rgba(48,209,88,0.2)" stroke="#30D158" stroke-width="1"/>
+      <text x="95" y="33.5" text-anchor="middle" font-size="7" font-weight="800" fill="#dcfce7">花蓮</text>
+      <rect x="82" y="42" width="26" height="14" rx="3" fill="rgba(212,175,55,0.22)" stroke="#D4AF37" stroke-width="1"/>
+      <text x="95" y="51.5" text-anchor="middle" font-size="7" font-weight="800" fill="#fef3c7">新竹</text>
+    </svg>`,
+    load: () => import('./taiwan-monopoly/index.js'),
+  },
+  {
     id: 'geomaster',
     name: '地理大師',
     enName: 'GeoMaster',

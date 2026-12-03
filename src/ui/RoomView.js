@@ -105,6 +105,11 @@ function extractPlayerScoreBadge(gameId, state, side) {
     const cnt = state.handCounts[side] ?? 0;
     return { text: `${cnt} 張`, tone: cnt <= 3 ? 'ok' : (cnt >= 20 ? 'danger' : 'muted') };
   }
+  if (gameId === 'taiwan-monopoly' && Array.isArray(state.players) && state.players[side]) {
+    const p = state.players[side];
+    if (p.bankrupt) return { text: '💀 破產', tone: 'danger' };
+    return { text: `淨值 ${Number(p.netWorth || 0).toLocaleString()}萬`, tone: p.netWorth >= 3500 ? 'ok' : (p.cash < 300 ? 'danger' : 'accent') };
+  }
   return null;
 }
 
@@ -406,6 +411,44 @@ function buildSettlementData(gameId, state, players, sideLabels) {
           : (item.count === 0
             ? `0 張（完勝 · 神拍 ${item.slaps} 次）`
             : `剩 ${item.count} 張（神拍 ${item.slaps}${item.falseSlaps > 0 ? ` · 誤拍 ${item.falseSlaps}` : ''}）`),
+        highlight: item.side === winnerSide,
+      });
+    });
+  } else if (gameId === 'taiwan-monopoly' && Array.isArray(state.players)) {
+    const winNet = winnerSide !== null ? (state.players[winnerSide]?.netWorth ?? 0) : 0;
+    subtitle = isDraw
+      ? '台灣股房環島商戰平手落幕！'
+      : (state.winReason === 'last_survivor'
+        ? `對手全數破產淘汰，以總淨值 ${winNet.toLocaleString()} 萬稱霸全台！`
+        : `以總淨值 ${winNet.toLocaleString()} 萬登頂台灣房市與股海霸主！`);
+    const order = players.map((p) => {
+      const mp = state.players[p.side] || {};
+      return {
+        side: p.side,
+        netWorth: mp.netWorth ?? 0,
+        cash: mp.cash ?? 0,
+        props: mp.propertyCount ?? 0,
+        bankrupt: Boolean(mp.bankrupt),
+        resigned: Boolean(state.resignedSides?.includes(p.side)),
+      };
+    }).sort((a, b) => {
+      if (a.side === winnerSide) return -1;
+      if (b.side === winnerSide) return 1;
+      if (a.bankrupt !== b.bankrupt) return a.bankrupt ? 1 : -1;
+      if (b.netWorth !== a.netWorth) return b.netWorth - a.netWorth;
+      return b.cash - a.cash;
+    });
+    order.forEach((item, idx) => {
+      rows.push({
+        rank: idx + 1,
+        side: item.side,
+        name: nameOf(item.side),
+        avatar: avatarOf(item.side),
+        metric: item.resigned
+          ? '已認輸'
+          : (item.bankrupt
+            ? '💀 破產淘汰'
+            : `淨值 ${item.netWorth.toLocaleString()}萬（現金 ${item.cash.toLocaleString()}萬 · ${item.props} 房）`),
         highlight: item.side === winnerSide,
       });
     });
