@@ -4,6 +4,11 @@ import {
   TM_VALID_PLAYER_COUNTS,
   TM_VALID_MAX_ROUNDS,
   TM_INITIAL_CASH,
+  TM_INITIAL_CASH_MIN,
+  TM_INITIAL_CASH_MAX,
+  TM_DEFAULT_ROUND_INCOME,
+  TM_ROUND_INCOME_MIN,
+  TM_ROUND_INCOME_MAX,
   TM_START_PASS_BONUS,
   TM_INITIAL_TAIEX,
   TM_HOSPITAL_DISCHARGE_FEE,
@@ -154,12 +159,12 @@ function createInitialEtfs(etfHistories = null) {
   }));
 }
 
-function createInitialPlayer(side) {
+function createInitialPlayer(side, initialCash = TM_INITIAL_CASH) {
   return {
     side,
     color: TM_PLAYER_COLORS[side % TM_PLAYER_COLORS.length],
     pos: 0,
-    cash: TM_INITIAL_CASH,
+    cash: initialCash,
     etfHoldings: createZeroEtfMap(),
     etfCostBasis: createZeroEtfMap(),
     etfRealizedPnl: createZeroEtfMap(),
@@ -219,6 +224,18 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     // 0 = unlimited rounds (pure bankruptcy survival mode)
     this.maxRounds = Number.isInteger(rawRounds) && rawRounds >= 0 && rawRounds <= 50 ? rawRounds : 25;
     this.allowMultiUpgrade = Boolean(options.allowMultiUpgrade ?? this.allowMultiUpgrade ?? false);
+    const rawInitialCash = Number(options.initialCash ?? this.initialCash ?? TM_INITIAL_CASH);
+    this.initialCash = Number.isInteger(rawInitialCash)
+      && rawInitialCash >= TM_INITIAL_CASH_MIN
+      && rawInitialCash <= TM_INITIAL_CASH_MAX
+      ? rawInitialCash
+      : TM_INITIAL_CASH;
+    const rawRoundIncome = Number(options.roundIncome ?? this.roundIncome ?? TM_DEFAULT_ROUND_INCOME);
+    this.roundIncome = Number.isInteger(rawRoundIncome)
+      && rawRoundIncome >= TM_ROUND_INCOME_MIN
+      && rawRoundIncome <= TM_ROUND_INCOME_MAX
+      ? rawRoundIncome
+      : TM_DEFAULT_ROUND_INCOME;
 
     this._initRng(options.seed ?? Date.now(), 0);
 
@@ -240,7 +257,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
 
     this.tiles = createInitialTiles();
     this.etfs = createInitialEtfs(initHist.etfHistories);
-    this.players = Array.from({ length: this.playerCount }, (_, i) => createInitialPlayer(i));
+    this.players = Array.from({ length: this.playerCount }, (_, i) => createInitialPlayer(i, this.initialCash));
 
     this.lastDice = 5;
     this.lastDiceBonus = 0;
@@ -278,7 +295,8 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     this.logs = [];
     const modeLabel = this.maxRounds === 0 ? '破產淘汰制（無限回合）' : `${this.maxRounds} 回合制`;
     const buildRuleLabel = this.allowMultiUpgrade ? '可連升' : '標準單次升級';
-    this._recordLog(`【開局】環島置產與台股大戰開跑！（${this.playerCount} 人 · ${modeLabel} · ${buildRuleLabel} · 起始現金 3,000 萬）`);
+    const roundIncomeLabel = this.roundIncome > 0 ? `每輪 +${this.roundIncome.toLocaleString()} 萬` : '每輪配發關閉';
+    this._recordLog(`【開局】環島置產與台股大戰開跑！（${this.playerCount} 人 · ${modeLabel} · ${buildRuleLabel} · 起始現金 ${this.initialCash.toLocaleString()} 萬 · ${roundIncomeLabel}）`);
   }
 
   _recordLog(text) {
@@ -905,9 +923,17 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       }
     });
 
-    // 6. 0050 Dividend every 3 rounds (2%)
+    // 6. Per-round cash stipend & 0050 Dividend every 3 rounds (2%)
     const isDividendRound = this.round % 3 === 0;
     const etf0050 = this.etfs.find((e) => e.code === '0050');
+
+    if (this.roundIncome > 0) {
+      for (const p of this.players) {
+        if (p.bankrupt) continue;
+        p.cash += this.roundIncome;
+      }
+      this._recordLog(`【第${this.round}輪】💰 每輪配發資金：存活玩家各領取 +${this.roundIncome.toLocaleString()} 萬！`);
+    }
 
     for (const p of this.players) {
       if (p.bankrupt) continue;
@@ -1521,7 +1547,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
 
     const tile = this.tiles[tileId];
     if (!tile || tile.type === 'corner') return { ok: false, error: '無效的車站' };
-    if (!Number.isFinite(price) || price < 100 || price > 20000) return { ok: false, error: '開價金額須介於 100～20,000 萬' };
+    if (!Number.isFinite(price) || price < 100 || price > 100000) return { ok: false, error: '開價金額須介於 100～100,000 萬' };
 
     if (direction === 'buy') {
       if (tile.owner !== toSide) return { ok: false, error: '對方未持有此車站' };
@@ -1664,6 +1690,8 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       gameId: this.gameId,
       playerCount: this.playerCount,
       maxRounds: this.maxRounds,
+      initialCash: this.initialCash,
+      roundIncome: this.roundIncome,
       allowMultiUpgrade: this.allowMultiUpgrade,
       round: this.round,
       turn: this.turn,
@@ -1711,6 +1739,8 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       options: {
         playerCount: this.playerCount,
         maxRounds: this.maxRounds,
+        initialCash: this.initialCash,
+        roundIncome: this.roundIncome,
         allowMultiUpgrade: this.allowMultiUpgrade,
       },
     };
@@ -1749,6 +1779,8 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       rngStep: this.rngStep,
       playerCount: this.playerCount,
       maxRounds: this.maxRounds,
+      initialCash: this.initialCash,
+      roundIncome: this.roundIncome,
       allowMultiUpgrade: this.allowMultiUpgrade,
       round: this.round,
       turn: this.turn,
@@ -1808,6 +1840,18 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     this.playerCount = TM_VALID_PLAYER_COUNTS.includes(Number(data.playerCount)) ? Number(data.playerCount) : 2;
     const dRounds = Number(data.maxRounds);
     this.maxRounds = Number.isInteger(dRounds) && dRounds >= 0 && dRounds <= 50 ? dRounds : 25;
+    const dInitialCash = Number(data.initialCash);
+    this.initialCash = Number.isInteger(dInitialCash)
+      && dInitialCash >= TM_INITIAL_CASH_MIN
+      && dInitialCash <= TM_INITIAL_CASH_MAX
+      ? dInitialCash
+      : TM_INITIAL_CASH;
+    const dRoundIncome = data.roundIncome !== undefined && data.roundIncome !== null ? Number(data.roundIncome) : NaN;
+    this.roundIncome = Number.isInteger(dRoundIncome)
+      && dRoundIncome >= TM_ROUND_INCOME_MIN
+      && dRoundIncome <= TM_ROUND_INCOME_MAX
+      ? dRoundIncome
+      : TM_DEFAULT_ROUND_INCOME;
     this.allowMultiUpgrade = Boolean(data.allowMultiUpgrade);
     this._initRng(data.seed ?? 1, Number(data.rngStep) || 0);
 
@@ -1861,17 +1905,17 @@ export class TaiwanMonopolyModel extends BaseGameModel {
           }
         }
         return {
-          ...createInitialPlayer(i),
+          ...createInitialPlayer(i, this.initialCash),
           ...p,
           etfHoldings: holdings,
           etfCostBasis: basis,
           etfRealizedPnl: { ...createZeroEtfMap(), ...(p.etfRealizedPnl || {}) },
           lastStockSale: p.lastStockSale ? { ...p.lastStockSale } : null,
-          buffs: { ...createInitialPlayer(i).buffs, ...(p.buffs || {}) },
-          debuffs: { ...createInitialPlayer(i).debuffs, ...(p.debuffs || {}) },
+          buffs: { ...createInitialPlayer(i, this.initialCash).buffs, ...(p.buffs || {}) },
+          debuffs: { ...createInitialPlayer(i, this.initialCash).debuffs, ...(p.debuffs || {}) },
         };
       })
-      : Array.from({ length: this.playerCount }, (_, i) => createInitialPlayer(i));
+      : Array.from({ length: this.playerCount }, (_, i) => createInitialPlayer(i, this.initialCash));
 
     this.lastDice = Number(data.lastDice) || 5;
     this.lastDiceBonus = Number(data.lastDiceBonus) || 0;

@@ -831,6 +831,32 @@ export const GAME_REGISTRY = [
         description: '「無限破產戰」不限回合，血戰到僅剩最後 1 位存活者勝出；回合制結束時比拚總淨資產（現金＋房產即時市值＋台股部位－房貸負債），期間破產一樣提前淘汰！',
       },
       {
+        key: 'initialCash',
+        label: '初始金額',
+        type: 'segmented',
+        options: [
+          { value: 3000, label: '3,000萬' },
+          { value: 5000, label: '5,000萬' },
+          { value: 10000, label: '1億' },
+          { value: 15000, label: '1.5億' },
+          { value: 20000, label: '2億' },
+        ],
+        description: '每位玩家開局持有的起始現金（預設 1 億＝10,000 萬），可自由調整以同時佈局買房與台股部位。',
+      },
+      {
+        key: 'roundIncome',
+        label: '每輪配發金額',
+        type: 'segmented',
+        options: [
+          { value: 0, label: '關閉' },
+          { value: 1000, label: '1,000萬' },
+          { value: 2000, label: '2,000萬' },
+          { value: 3000, label: '3,000萬' },
+          { value: 5000, label: '5,000萬' },
+        ],
+        description: '每完成一整輪進入下一回合時，發給每位存活玩家的固定現金補貼（預設 3,000 萬，可依節奏調整或關閉）。',
+      },
+      {
         key: 'allowMultiUpgrade',
         label: '同回合連續蓋房（無上限連升）',
         type: 'toggle',

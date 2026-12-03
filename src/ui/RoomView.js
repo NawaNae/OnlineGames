@@ -108,7 +108,8 @@ function extractPlayerScoreBadge(gameId, state, side) {
   if (gameId === 'taiwan-monopoly' && Array.isArray(state.players) && state.players[side]) {
     const p = state.players[side];
     if (p.bankrupt) return { text: '💀 破產', tone: 'danger' };
-    return { text: `淨值 ${Number(p.netWorth || 0).toLocaleString()}萬`, tone: p.netWorth >= 3500 ? 'ok' : (p.cash < 300 ? 'danger' : 'accent') };
+    const baseCash = state.initialCash || 10000;
+    return { text: `淨值 ${Number(p.netWorth || 0).toLocaleString()}萬`, tone: p.netWorth >= Math.round(baseCash * 1.15) ? 'ok' : (p.cash < 300 ? 'danger' : 'accent') };
   }
   return null;
 }

@@ -404,7 +404,7 @@ export class TaiwanMonopolyView {
             }).join('')}
             <span class="tm-expand-pill">展開看盤 ▾</span>
           </div>
-          <div class="tm-round-meta tm-num">${state.maxRounds === 0 ? `第 ${state.round} 回合（無限破產戰）` : `第 ${state.round} / ${state.maxRounds} 回合`} ｜ 房價 ${state.housingMult.toFixed(2)}×</div>
+          <div class="tm-round-meta tm-num">${state.maxRounds === 0 ? `第 ${state.round} 回合（無限破產戰）` : `第 ${state.round} / ${state.maxRounds} 回合`} ｜ 房價 ${state.housingMult.toFixed(2)}×${state.roundIncome > 0 ? ` ｜ 每輪 +${fmtNum(state.roundIncome)}萬` : ''}</div>
         </div>
 
         ${toastHtml}
@@ -1331,7 +1331,7 @@ export class TaiwanMonopolyView {
               <div class="tm-trade-offer-box">
                 <label class="tm-trade-label">
                   開價金額（萬）
-                  <input type="number" class="tm-trade-input tm-num" id="tm-trade-price-input" min="100" max="20000" step="50" value="${this.tradeDraftPrice}" />
+                  <input type="number" class="tm-trade-input tm-num" id="tm-trade-price-input" min="100" max="100000" step="50" value="${this.tradeDraftPrice}" />
                 </label>
                 <div class="tm-preset-row">
                   ${[0.85, 1.0, 1.15, 1.3].map((r) => {

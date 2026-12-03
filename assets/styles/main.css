@@ -831,6 +831,11 @@ dialog.profile-dialog::backdrop {
   border: 1px solid var(--border-subtle);
 }
 
+.lobby-setting-row .segmented {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
 .lobby-setting-row.is-sub-option {
   margin-left: 16px;
   background: var(--bg-surface-2);

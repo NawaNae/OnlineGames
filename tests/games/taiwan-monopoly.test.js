@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   TM_VALID_PLAYER_COUNTS,
   TM_INITIAL_CASH,
+  TM_DEFAULT_ROUND_INCOME,
   TM_START_PASS_BONUS,
   TM_INITIAL_TAIEX,
   TM_TILES,
@@ -40,7 +41,8 @@ class MockTransport extends Transport {
 
 test('TaiwanMonopolyData enforces 32 tiles, zone corrections (Hsinchu T0, Xizhi/Keelung T1), and 8 temple stations', () => {
   assert.deepEqual([...TM_VALID_PLAYER_COUNTS], [2, 3, 4]);
-  assert.equal(TM_INITIAL_CASH, 3000);
+  assert.equal(TM_INITIAL_CASH, 10000);
+  assert.equal(TM_DEFAULT_ROUND_INCOME, 3000);
   assert.equal(TM_START_PASS_BONUS, 300);
   assert.equal(TM_INITIAL_TAIEX, 20000);
   assert.equal(TM_TILES.length, 32);
@@ -126,7 +128,11 @@ test('TaiwanMonopolyModel initializes deterministically by seed and tracks globa
   assert.equal(s1.housingMult, 1);
   assert.equal(s1.globalEvent.text, TM_CALM_GLOBAL_TEXT);
   assert.equal(s1.players.length, 4);
-  assert.ok(s1.players.every((p) => p.cash === 3000 && p.pos === 0 && !p.bankrupt));
+  assert.equal(s1.initialCash, 10000);
+  assert.equal(s1.roundIncome, 3000);
+  assert.equal(s1.options.initialCash, 10000);
+  assert.equal(s1.options.roundIncome, 3000);
+  assert.ok(s1.players.every((p) => p.cash === 10000 && p.pos === 0 && !p.bankrupt));
 });
 
 test('Buying empty land sets Lv.0 (5% toll), upgrading follows zone matrix, and passing start pays +300', () => {
@@ -248,16 +254,16 @@ test('Stocks trading, ETF leverage, 0050 dividend, and fog-of-war masking work a
   assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '0050', delta: 2 }).ok, true);
   assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '正2', delta: 3 }).ok, true);
   const full = model.getState();
-  assert.equal(full.players[0].cash, 2000);
+  assert.equal(full.players[0].cash, 9000);
   assert.equal(full.players[0].etfHoldings['0050'], 2);
   assert.equal(full.players[0].etfHoldings['正2'], 3);
-  assert.equal(full.players[0].netWorth, 3000);
+  assert.equal(full.players[0].netWorth, 10000);
 
   // Fog-of-war for opponent (side 1): cannot see player 0's etfHoldings
   const view1 = model.getPublicStateFor(1);
   assert.equal(view1.players[0].etfHoldings, null);
-  assert.equal(view1.players[0].cash, 2000);
-  assert.equal(view1.players[0].netWorth, 3000);
+  assert.equal(view1.players[0].cash, 9000);
+  assert.equal(view1.players[0].netWorth, 10000);
   assert.deepEqual(view1.players[1].etfHoldings, { '0050': 0, '正2': 0, '反1': 0, '反2': 0 });
 
   // Fog-of-war for self (side 0): sees own etfHoldings
@@ -268,7 +274,7 @@ test('Stocks trading, ETF leverage, 0050 dividend, and fog-of-war masking work a
   // Selling shares refunds cash
   assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '正2', delta: -1 }).ok, true);
   assert.equal(model.getState().players[0].etfHoldings['正2'], 2);
-  assert.equal(model.getState().players[0].cash, 2200);
+  assert.equal(model.getState().players[0].cash, 9200);
 
   // Reject over-selling or buying without enough cash
   assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '反2', delta: -1 }).ok, false);
@@ -356,7 +362,7 @@ test('Temple draw works on all 8 temple tiles, rejects non-temple tiles, and sup
     assert.equal(m.applyAction({ type: 'drawTemple', side: 0 }).ok, false);
 
     const st = m.getState();
-    assert.equal(st.players[0].cash <= 3000 - 10 + 120, true);
+    assert.equal(st.players[0].cash <= TM_INITIAL_CASH - 10 + 120, true);
     if (st.players[0].debuffs.cursed > 0) {
       sawCurse = true;
       assert.ok(st.lastBroadcast.text.includes('大凶') || st.lastBroadcast.text.includes('天罰'));
@@ -729,4 +735,92 @@ test('Every non-corner station has dedicated geographically accurate local event
   assert.equal(lm.toPos, 4);
   assert.equal(lm.steps, 4);
   assert.equal(lm.baseDice, 4);
+});
+
+test('Configurable initialCash (default 1億) and roundIncome (default 3,000萬) apply per round, skip bankrupt players, and round-trip cleanly', () => {
+  // Default: 10,000萬 initial cash & 3,000萬 per round
+  const defModel = new TaiwanMonopolyModel({ playerCount: 3, maxRounds: 25, seed: 2026 });
+  let st = defModel.getState();
+  assert.equal(st.initialCash, 10000);
+  assert.equal(st.roundIncome, 3000);
+  assert.ok(st.players.every((p) => p.cash === 10000));
+
+  // Eliminate player 2 before round 1 completes so we verify bankrupt players receive 0 roundIncome
+  defModel.resign(2);
+  assert.equal(defModel.getState().players[2].bankrupt, true);
+
+  defModel.applyAction({ type: 'roll', side: 0, forcedDice: 1, skipLocalEvent: true });
+  defModel.applyAction({ type: 'endTurn', side: 0 });
+  defModel.applyAction({ type: 'roll', side: 1, forcedDice: 2, skipLocalEvent: true });
+  defModel.applyAction({ type: 'endTurn', side: 1 });
+
+  st = defModel.getState();
+  assert.equal(st.round, 2);
+  assert.equal(st.players[0].cash, 13000);
+  assert.equal(st.players[1].cash, 13000);
+  assert.equal(st.players[2].cash, 0);
+  assert.ok(st.logs.some((line) => line.includes('3,000 萬')));
+
+  // Custom initialCash = 20,000萬 (2億) & roundIncome = 5,000萬
+  const customModel = new TaiwanMonopolyModel({
+    playerCount: 2,
+    maxRounds: 15,
+    initialCash: 20000,
+    roundIncome: 5000,
+    seed: 2027,
+  });
+  st = customModel.getState();
+  assert.equal(st.initialCash, 20000);
+  assert.equal(st.roundIncome, 5000);
+  assert.equal(st.options.initialCash, 20000);
+  assert.equal(st.options.roundIncome, 5000);
+  assert.ok(st.players.every((p) => p.cash === 20000));
+
+  // Serialize / deserialize preserves custom values
+  const cloned = new TaiwanMonopolyModel();
+  cloned.deserialize(customModel.serialize());
+  assert.equal(cloned.getState().initialCash, 20000);
+  assert.equal(cloned.getState().roundIncome, 5000);
+
+  cloned.applyAction({ type: 'roll', side: 0, forcedDice: 1, skipLocalEvent: true });
+  cloned.applyAction({ type: 'endTurn', side: 0 });
+  cloned.applyAction({ type: 'roll', side: 1, forcedDice: 2, skipLocalEvent: true });
+  cloned.applyAction({ type: 'endTurn', side: 1 });
+  assert.equal(cloned.getState().round, 2);
+  assert.equal(cloned.getState().players[0].cash, 25000);
+  assert.equal(cloned.getState().players[1].cash, 25000);
+
+  // roundIncome = 0 disables per-round cash stipend & persists across serialize/deserialize
+  const zeroIncomeModel = new TaiwanMonopolyModel({
+    playerCount: 2,
+    maxRounds: 25,
+    initialCash: 5000,
+    roundIncome: 0,
+    seed: 2028,
+  });
+  const zeroClone = new TaiwanMonopolyModel();
+  zeroClone.deserialize(zeroIncomeModel.serialize());
+  assert.equal(zeroClone.getState().initialCash, 5000);
+  assert.equal(zeroClone.getState().roundIncome, 0);
+  zeroClone.applyAction({ type: 'roll', side: 0, forcedDice: 1, skipLocalEvent: true });
+  zeroClone.applyAction({ type: 'endTurn', side: 0 });
+  zeroClone.applyAction({ type: 'roll', side: 1, forcedDice: 2, skipLocalEvent: true });
+  zeroClone.applyAction({ type: 'endTurn', side: 1 });
+  assert.equal(zeroClone.getState().round, 2);
+  assert.equal(zeroClone.getState().players[0].cash, 5000);
+  assert.equal(zeroClone.getState().players[1].cash, 5000);
+
+  // GameSessionController.setRoomOptions updates initialCash and roundIncome seamlessly
+  const ctrl = new GameSessionController({
+    model: new TaiwanMonopolyModel(),
+    gameView: { render() {} },
+    profile: { id: 'p0', nickname: '房主', avatar: '🦊' },
+    startInLobby: true,
+  });
+  assert.equal(ctrl.roomOptions.initialCash, 10000);
+  assert.equal(ctrl.roomOptions.roundIncome, 3000);
+  ctrl.setRoomOptions({ initialCash: 15000, roundIncome: 1000 });
+  assert.equal(ctrl.model.getState().initialCash, 15000);
+  assert.equal(ctrl.model.getState().roundIncome, 1000);
+  assert.ok(ctrl.model.getState().players.every((p) => p.cash === 15000));
 });

@@ -1,6 +1,11 @@
 export const TM_VALID_PLAYER_COUNTS = Object.freeze([2, 3, 4]);
 export const TM_VALID_MAX_ROUNDS = Object.freeze([0, 15, 25]);
-export const TM_INITIAL_CASH = 3000;
+export const TM_INITIAL_CASH = 10000;
+export const TM_INITIAL_CASH_MIN = 1000;
+export const TM_INITIAL_CASH_MAX = 100000;
+export const TM_DEFAULT_ROUND_INCOME = 3000;
+export const TM_ROUND_INCOME_MIN = 0;
+export const TM_ROUND_INCOME_MAX = 50000;
 export const TM_START_PASS_BONUS = 300;
 export const TM_INITIAL_TAIEX = 20000;
 export const TM_HOSPITAL_DISCHARGE_FEE = 150;
