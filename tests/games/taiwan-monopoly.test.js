@@ -41,8 +41,8 @@ class MockTransport extends Transport {
 
 test('TaiwanMonopolyData enforces 32 tiles, zone corrections (Hsinchu T0, Xizhi/Keelung T1), and 8 temple stations', () => {
   assert.deepEqual([...TM_VALID_PLAYER_COUNTS], [2, 3, 4]);
-  assert.equal(TM_INITIAL_CASH, 10000);
-  assert.equal(TM_DEFAULT_ROUND_INCOME, 3000);
+  assert.equal(TM_INITIAL_CASH, 6000);
+  assert.equal(TM_DEFAULT_ROUND_INCOME, 1000);
   assert.equal(TM_START_PASS_BONUS, 300);
   assert.equal(TM_INITIAL_TAIEX, 20000);
   assert.equal(TM_TILES.length, 32);
@@ -128,11 +128,11 @@ test('TaiwanMonopolyModel initializes deterministically by seed and tracks globa
   assert.equal(s1.housingMult, 1);
   assert.equal(s1.globalEvent.text, TM_CALM_GLOBAL_TEXT);
   assert.equal(s1.players.length, 4);
-  assert.equal(s1.initialCash, 10000);
-  assert.equal(s1.roundIncome, 3000);
-  assert.equal(s1.options.initialCash, 10000);
-  assert.equal(s1.options.roundIncome, 3000);
-  assert.ok(s1.players.every((p) => p.cash === 10000 && p.pos === 0 && !p.bankrupt));
+  assert.equal(s1.initialCash, 6000);
+  assert.equal(s1.roundIncome, 1000);
+  assert.equal(s1.options.initialCash, 6000);
+  assert.equal(s1.options.roundIncome, 1000);
+  assert.ok(s1.players.every((p) => p.cash === 6000 && p.pos === 0 && !p.bankrupt));
 });
 
 test('Buying empty land sets Lv.0 (5% toll), upgrading follows zone matrix, and passing start pays +300', () => {
@@ -254,16 +254,16 @@ test('Stocks trading, ETF leverage, 0050 dividend, and fog-of-war masking work a
   assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '0050', delta: 2 }).ok, true);
   assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '正2', delta: 3 }).ok, true);
   const full = model.getState();
-  assert.equal(full.players[0].cash, 9000);
+  assert.equal(full.players[0].cash, 5000);
   assert.equal(full.players[0].etfHoldings['0050'], 2);
   assert.equal(full.players[0].etfHoldings['正2'], 3);
-  assert.equal(full.players[0].netWorth, 10000);
+  assert.equal(full.players[0].netWorth, 6000);
 
   // Fog-of-war for opponent (side 1): cannot see player 0's etfHoldings
   const view1 = model.getPublicStateFor(1);
   assert.equal(view1.players[0].etfHoldings, null);
-  assert.equal(view1.players[0].cash, 9000);
-  assert.equal(view1.players[0].netWorth, 10000);
+  assert.equal(view1.players[0].cash, 5000);
+  assert.equal(view1.players[0].netWorth, 6000);
   assert.deepEqual(view1.players[1].etfHoldings, { '0050': 0, '正2': 0, '反1': 0, '反2': 0 });
 
   // Fog-of-war for self (side 0): sees own etfHoldings
@@ -274,7 +274,7 @@ test('Stocks trading, ETF leverage, 0050 dividend, and fog-of-war masking work a
   // Selling shares refunds cash
   assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '正2', delta: -1 }).ok, true);
   assert.equal(model.getState().players[0].etfHoldings['正2'], 2);
-  assert.equal(model.getState().players[0].cash, 9200);
+  assert.equal(model.getState().players[0].cash, 5200);
 
   // Reject over-selling or buying without enough cash
   assert.equal(model.applyAction({ type: 'tradeStock', side: 0, code: '反2', delta: -1 }).ok, false);
@@ -737,13 +737,13 @@ test('Every non-corner station has dedicated geographically accurate local event
   assert.equal(lm.baseDice, 4);
 });
 
-test('Configurable initialCash (default 1億) and roundIncome (default 3,000萬) apply per round, skip bankrupt players, and round-trip cleanly', () => {
-  // Default: 10,000萬 initial cash & 3,000萬 per round
+test('Configurable initialCash (default 6,000萬) and roundIncome (default 1,000萬) apply per round, skip bankrupt players, and round-trip cleanly', () => {
+  // Default: 6,000萬 initial cash & 1,000萬 per round
   const defModel = new TaiwanMonopolyModel({ playerCount: 3, maxRounds: 25, seed: 2026 });
   let st = defModel.getState();
-  assert.equal(st.initialCash, 10000);
-  assert.equal(st.roundIncome, 3000);
-  assert.ok(st.players.every((p) => p.cash === 10000));
+  assert.equal(st.initialCash, 6000);
+  assert.equal(st.roundIncome, 1000);
+  assert.ok(st.players.every((p) => p.cash === 6000));
 
   // Eliminate player 2 before round 1 completes so we verify bankrupt players receive 0 roundIncome
   defModel.resign(2);
@@ -756,10 +756,10 @@ test('Configurable initialCash (default 1億) and roundIncome (default 3,000萬)
 
   st = defModel.getState();
   assert.equal(st.round, 2);
-  assert.equal(st.players[0].cash, 13000);
-  assert.equal(st.players[1].cash, 13000);
+  assert.equal(st.players[0].cash, 7000);
+  assert.equal(st.players[1].cash, 7000);
   assert.equal(st.players[2].cash, 0);
-  assert.ok(st.logs.some((line) => line.includes('3,000 萬')));
+  assert.ok(st.logs.some((line) => line.includes('1,000 萬')));
 
   // Custom initialCash = 20,000萬 (2億) & roundIncome = 5,000萬
   const customModel = new TaiwanMonopolyModel({
@@ -817,10 +817,279 @@ test('Configurable initialCash (default 1億) and roundIncome (default 3,000萬)
     profile: { id: 'p0', nickname: '房主', avatar: '🦊' },
     startInLobby: true,
   });
-  assert.equal(ctrl.roomOptions.initialCash, 10000);
-  assert.equal(ctrl.roomOptions.roundIncome, 3000);
-  ctrl.setRoomOptions({ initialCash: 15000, roundIncome: 1000 });
+  assert.equal(ctrl.roomOptions.initialCash, 6000);
+  assert.equal(ctrl.roomOptions.roundIncome, 1000);
+  ctrl.setRoomOptions({ initialCash: 15000, roundIncome: 2000 });
   assert.equal(ctrl.model.getState().initialCash, 15000);
-  assert.equal(ctrl.model.getState().roundIncome, 1000);
+  assert.equal(ctrl.model.getState().roundIncome, 2000);
   assert.ok(ctrl.model.getState().players.every((p) => p.cash === 15000));
+});
+
+test('Registry de-identifies Taiwan Tycoon (no 大富翁 trademark) and offers 6,000萬 / 1,000萬 defaults', async () => {
+  const { GAME_REGISTRY } = await import('../../src/games/registry.js');
+  const entry = GAME_REGISTRY.find((g) => g.id === 'taiwan-monopoly');
+  assert.ok(entry);
+  assert.equal(entry.name.includes('千萬富翁'), true);
+  assert.equal(entry.name.includes('大富翁'), false);
+  assert.equal(entry.summary.includes('大富翁'), false);
+  assert.equal(entry.tags.some((t) => t.includes('大富翁')), false);
+  assert.equal(entry.tags.some((t) => t.includes('千萬富翁')), true);
+  for (const field of entry.settingsSchema || []) {
+    assert.equal(String(field.description || '').includes('大富翁'), false);
+  }
+  const cashField = entry.settingsSchema.find((f) => f.key === 'initialCash');
+  const incomeField = entry.settingsSchema.find((f) => f.key === 'roundIncome');
+  assert.ok(cashField.options.some((o) => o.value === 6000));
+  assert.ok(incomeField.options.some((o) => o.value === 1000));
+});
+
+test('Structured eventCues emit graphical CG cues for major & minor events and round-trip serialize', async () => {
+  const { renderCgSceneSvg, TM_CG_SCENE_META } = await import('../../src/games/taiwan-monopoly/TaiwanMonopolyCG.js');
+
+  // 1. Passing start emits cash_handout cue
+  const mStart = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 3001 });
+  const spS = mStart.serialize();
+  spS.players[0].pos = 30;
+  mStart.deserialize(spS);
+  mStart.applyAction({ type: 'roll', side: 0, forcedDice: 4, skipLocalEvent: true });
+  assert.ok(mStart.getState().eventCues.some((c) => c.kind === 'cash_handout' && c.tier === 'major'));
+
+  // 2. Transit fly emits airplane_fly cue
+  const mFly = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 3002 });
+  const spF = mFly.serialize();
+  spF.players[0].pos = 16;
+  spF.phase = 'post_roll';
+  mFly.deserialize(spF);
+  mFly.applyAction({ type: 'transitFly', side: 0, targetTileId: 11, skipLocalEvent: true });
+  assert.ok(mFly.getState().eventCues.some((c) => c.kind === 'airplane_fly'));
+
+  // 3. Rest lottery emits receipt_lottery cue
+  const mRest = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 3003 });
+  const spR = mRest.serialize();
+  spR.players[0].pos = 25;
+  spR.phase = 'post_roll';
+  mRest.deserialize(spR);
+  mRest.applyAction({ type: 'restLottery', side: 0 });
+  assert.ok(mRest.getState().eventCues.some((c) => c.kind === 'receipt_lottery'));
+
+  // 4. Temple draw emits temple_great_luck, temple_mid_luck, and curse_god across seeds
+  const seenTempleKinds = new Set();
+  for (let seed = 1; seed <= 80; seed += 1) {
+    const mt = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed });
+    const sp = mt.serialize();
+    sp.players[0].pos = 18;
+    sp.phase = 'post_roll';
+    mt.deserialize(sp);
+    mt.applyAction({ type: 'drawTemple', side: 0 });
+    for (const c of mt.getState().eventCues) seenTempleKinds.add(c.kind);
+  }
+  assert.equal(seenTempleKinds.has('temple_great_luck'), true);
+  assert.equal(seenTempleKinds.has('temple_mid_luck'), true);
+  assert.equal(seenTempleKinds.has('curse_god'), true);
+
+  // 5. Hsinchu (tile 28) triggers meatball_hit and blown_away across seeds
+  const seenHsinchu = new Set();
+  for (let seed = 1; seed <= 120; seed += 1) {
+    const mh = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed });
+    const sp = mh.serialize();
+    sp.players[0].pos = 26;
+    mh.deserialize(sp);
+    mh.applyAction({ type: 'roll', side: 0, forcedDice: 2 });
+    for (const c of mh.getState().eventCues) seenHsinchu.add(c.kind);
+  }
+  assert.equal(seenHsinchu.has('meatball_hit'), true, 'expected Hsinchu giant meatball CG cue');
+  assert.equal(seenHsinchu.has('blown_away'), true, 'expected Hsinchu kite blown_away CG cue');
+
+  // 6. Round settlement emits stock_surge / stock_crash / global event cues & survives serialize
+  const seenMarket = new Set();
+  for (let seed = 1; seed <= 60; seed += 1) {
+    const mm = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed });
+    mm.applyAction({ type: 'roll', side: 0, forcedDice: 1, skipLocalEvent: true });
+    mm.applyAction({ type: 'endTurn', side: 0 });
+    mm.applyAction({ type: 'roll', side: 1, forcedDice: 1, skipLocalEvent: true });
+    mm.applyAction({ type: 'endTurn', side: 1 });
+    for (const c of mm.getState().eventCues) seenMarket.add(c.kind);
+  }
+  assert.equal(seenMarket.has('stock_surge'), true, 'expected stock_surge CG cue across seeds');
+  assert.equal(seenMarket.has('stock_crash'), true, 'expected stock_crash CG cue across seeds');
+
+  // 7. Serialize / deserialize preserves cueSeq and eventCues
+  const clone = new TaiwanMonopolyModel();
+  clone.deserialize(mFly.serialize());
+  assert.equal(clone.getState().cueSeq, mFly.getState().cueSeq);
+  assert.deepEqual(clone.getState().eventCues, mFly.getState().eventCues);
+
+  // 8. Every CG scene renders valid inline SVG artwork
+  const requiredScenes = [
+    'cash_handout',
+    'stock_surge',
+    'stock_crash',
+    'temple_great_luck',
+    'temple_mid_luck',
+    'curse_god',
+    'hospital',
+    'mazu_shield',
+    'disaster_typhoon',
+    'disaster_quake',
+    'housing_boom',
+    'housing_crackdown',
+    'missile_alert',
+    'bankrupt',
+    'meatball_hit',
+    'blown_away',
+    'airplane_fly',
+    'receipt_lottery',
+    'traffic_jam',
+    'food_boost',
+    'hot_spring',
+    'speed_ticket',
+    'wallet_stolen',
+    'cash_loss',
+    'snack_spend',
+    'windfall_cash',
+    'mystery_dodge',
+    'flavor_sightseeing',
+  ];
+  for (const kind of requiredScenes) {
+    assert.ok(TM_CG_SCENE_META[kind], `Missing metadata for CG scene ${kind}`);
+    const svg = renderCgSceneSvg(kind, { title: '測試', stat: '+100萬', tone: 'bull' });
+    assert.ok(svg.includes('<svg') && svg.includes('</svg>'), `Invalid SVG output for CG scene ${kind}`);
+  }
+});
+
+test('Stock market long-term expected value is positively biased with calm 0-5% fluctuations and impactful bull events', async () => {
+  const { TM_GLOBAL_EVENTS } = await import('../../src/games/taiwan-monopoly/TaiwanMonopolyData.js');
+
+  // 1. Global events net stockDelta sum must be positive & top bull event >= +20%
+  const stockSum = TM_GLOBAL_EVENTS.reduce((acc, ev) => acc + (ev.stockDelta || 0), 0);
+  assert.ok(stockSum > 0.05, `Expected positive global event stockDelta sum, got ${stockSum.toFixed(3)}`);
+  const maxBull = Math.max(...TM_GLOBAL_EVENTS.map((ev) => ev.stockDelta || 0));
+  assert.ok(maxBull >= 0.20, `Expected strongest bull global event >= +20%, got ${(maxBull * 100).toFixed(1)}%`);
+
+  // 2. Monte Carlo across 60 deterministic 20-round games verifies positive median TAIEX & calm-round volatility
+  let sumFinalTaiex = 0;
+  let bullGames = 0;
+  let calmRounds = 0;
+  let calmNormalFluctuations = 0;
+  let calmBlackSwans = 0;
+  const finalValues = [];
+
+  for (let seed = 1001; seed <= 1060; seed += 1) {
+    const m = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed });
+    for (let r = 0; r < 20; r += 1) {
+      m.applyAction({ type: 'roll', side: 0, forcedDice: 1, skipLocalEvent: true });
+      m.applyAction({ type: 'endTurn', side: 0 });
+      m.applyAction({ type: 'roll', side: 1, forcedDice: 1, skipLocalEvent: true });
+      m.applyAction({ type: 'endTurn', side: 1 });
+      const st = m.getState();
+      if (!st.globalEvent.triggered) {
+        calmRounds += 1;
+        const absPct = Math.abs(st.taiexPct);
+        if (absPct >= 0.3 && absPct <= 5.5) calmNormalFluctuations += 1;
+        if (st.taiexPct <= -10) calmBlackSwans += 1;
+      }
+    }
+    const endTaiex = m.getState().taiex;
+    finalValues.push(endTaiex);
+    sumFinalTaiex += endTaiex;
+    if (endTaiex > TM_INITIAL_TAIEX) bullGames += 1;
+  }
+
+  finalValues.sort((a, b) => a - b);
+  const medianTaiex = finalValues[Math.floor(finalValues.length / 2)];
+  const avgTaiex = sumFinalTaiex / finalValues.length;
+  const calmNormalRate = calmNormalFluctuations / Math.max(1, calmRounds);
+  const calmBlackSwanRate = calmBlackSwans / Math.max(1, calmRounds);
+
+  assert.ok(medianTaiex > TM_INITIAL_TAIEX * 1.1, `Expected median TAIEX > 22,000 after 20 rounds, got ${medianTaiex}`);
+  assert.ok(avgTaiex > TM_INITIAL_TAIEX * 1.15, `Expected mean TAIEX > 23,000 after 20 rounds, got ${Math.round(avgTaiex)}`);
+  assert.ok(bullGames / finalValues.length >= 0.60, `Expected >=60% bull games, got ${bullGames}/${finalValues.length}`);
+  assert.ok(calmNormalRate >= 0.85, `Expected >=85% calm rounds to fluctuate in ~0.5-5% range, got ${(calmNormalRate * 100).toFixed(1)}%`);
+  assert.ok(calmBlackSwanRate <= 0.05, `Expected calm black swan rate <= 5%, got ${(calmBlackSwanRate * 100).toFixed(1)}%`);
+});
+
+test('CG routing distinguishes wallet_stolen, cash_loss, snack_spend, speed_ticket, windfall_cash, and temple gacha reveal cues', async () => {
+  const { resolveLocalEventCg } = await import('../../src/games/taiwan-monopoly/TaiwanMonopolyData.js');
+  const { renderCgSceneSvg } = await import('../../src/games/taiwan-monopoly/TaiwanMonopolyCG.js');
+
+  // Pickpocket / wallet lost -> wallet_stolen (NOT speed_ticket!)
+  assert.equal(
+    resolveLocalEventCg({ title: '羅東夜市人海擠掉錢包', desc: '買包心粉圓排隊太專心，荷包失血 -80 萬！', cash: -80 }, 'negative'),
+    'wallet_stolen',
+  );
+  // Actual speed camera / traffic fine -> speed_ticket
+  assert.equal(
+    resolveLocalEventCg({ title: '苗栗國區間測速照相連拍', desc: '連吞三張超速紅單，繳交罰鍰 -110 萬！', cash: -110 }, 'negative'),
+    'speed_ticket',
+  );
+  // General shopping / overspend / missed flight -> cash_loss (NOT speed_ticket or mountain!)
+  assert.equal(
+    resolveLocalEventCg({ title: '南港 LaLaport 逛街大失血', desc: '刷爆卡支出 -95 萬！', cash: -95 }, 'negative'),
+    'cash_loss',
+  );
+  assert.equal(
+    resolveLocalEventCg({ title: '桃園機場安檢大排長龍', desc: '目送班機起飛，改票損失 -85 萬！', cash: -85 }, 'negative'),
+    'cash_loss',
+  );
+  // Local Taiwanese snack spending -> snack_spend (NOT mountain flavor_sightseeing!)
+  assert.equal(
+    resolveLocalEventCg({ title: '礁溪柯氏蔥油餅排隊加蛋', desc: '酥脆餅皮花了 -15 萬', cash: -15 }, 'flavor'),
+    'snack_spend',
+  );
+  assert.equal(
+    resolveLocalEventCg({ title: '玉里麵配橋頭臭豆腐', desc: '花了 -15 萬心甘情願', cash: -15 }, 'flavor'),
+    'snack_spend',
+  );
+  // Cash-zero sightseeing -> flavor_sightseeing
+  assert.equal(
+    resolveLocalEventCg({ title: '七星潭聽太平洋海浪疊石頭', desc: '湛藍海岸治癒焦慮，平安無事。', cash: 0 }, 'flavor'),
+    'flavor_sightseeing',
+  );
+  // Positive cash non-food -> windfall_cash
+  assert.equal(
+    resolveLocalEventCg({ title: '五分埔批貨搶到爆款', desc: '進帳現金 +130 萬！', cash: 130 }, 'positive'),
+    'windfall_cash',
+  );
+
+  // Temple draw emits revealMode='gacha' and gradeLabel so view hides grade until final reveal
+  const m = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 42 });
+  const sp = m.serialize();
+  sp.players[0].pos = 18; // 台南 temple
+  sp.phase = 'post_roll';
+  m.deserialize(sp);
+  m.applyAction({ type: 'drawTemple', side: 0 });
+  const cue = m.getState().eventCues[m.getState().eventCues.length - 1];
+  assert.equal(cue.revealMode, 'gacha');
+  assert.ok(['大吉', '中吉', '平吉', '大凶'].includes(cue.gradeLabel), `Unexpected gradeLabel: ${cue.gradeLabel}`);
+
+  // Drawing-phase SVG must not leak grade text (大吉 / 中吉 / 大凶) before reveal
+  const drawingSvg = renderCgSceneSvg(cue.kind, { ...cue, revealPhase: 'drawing' });
+  assert.equal(drawingSvg.includes('大吉'), false);
+  assert.equal(drawingSvg.includes('中吉'), false);
+  assert.equal(drawingSvg.includes('大凶'), false);
+  assert.equal(drawingSvg.includes('？'), true);
+
+  // Revealed-phase SVG shows the actual grade label
+  const revealedSvg = renderCgSceneSvg(cue.kind, { ...cue, revealPhase: 'revealed' });
+  assert.equal(revealedSvg.includes(cue.gradeLabel[0]), true);
+
+  // View must suppress spoiler toast & event text while temple gacha is in 'drawing' phase, then show on reveal
+  const { TaiwanMonopolyView } = await import('../../src/games/taiwan-monopoly/TaiwanMonopolyView.js');
+  const mount = {
+    innerHTML: '',
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const view = new TaiwanMonopolyView(mount);
+  view.render(m.getState(), { localSide: 0, motionMode: 'full', getPlayerName: (s) => `P${s + 1}` });
+  view._activeCue = { ...cue, revealPhase: 'drawing', durationMs: 2030, revealMs: 1350 };
+  view._activeToast = { seq: 99, side: 0, text: `求籤：${cue.gradeLabel}！`, tone: 'bull' };
+  view._renderNow();
+  assert.equal(mount.innerHTML.includes(cue.gradeLabel), false, 'Drawing phase must not leak grade in toast/stage/CG');
+  assert.equal(mount.innerHTML.includes('誠心搖籤祈福中'), true);
+  view._revealActiveCue();
+  assert.equal(mount.innerHTML.includes(cue.gradeLabel), true, 'Revealed phase must show grade after gacha reveal');
+  view.destroy();
 });

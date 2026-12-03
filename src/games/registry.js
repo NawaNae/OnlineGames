@@ -800,8 +800,8 @@ export const GAME_REGISTRY = [
   },
   {
     id: 'taiwan-monopoly',
-    name: '台灣房市與股民環島',
-    enName: 'Taiwan Property & Stock',
+    name: '台灣千萬富翁',
+    enName: 'Taiwan Tycoon',
     category: 'strategy',
     players: '2–4 人',
     maxPlayers: 4,
@@ -836,12 +836,12 @@ export const GAME_REGISTRY = [
         type: 'segmented',
         options: [
           { value: 3000, label: '3,000萬' },
-          { value: 5000, label: '5,000萬' },
+          { value: 6000, label: '6,000萬' },
           { value: 10000, label: '1億' },
           { value: 15000, label: '1.5億' },
           { value: 20000, label: '2億' },
         ],
-        description: '每位玩家開局持有的起始現金（預設 1 億＝10,000 萬），可自由調整以同時佈局買房與台股部位。',
+        description: '每位玩家開局持有的起始現金（預設 6,000 萬），可自由調整以同時佈局買房與台股部位。',
       },
       {
         key: 'roundIncome',
@@ -854,17 +854,17 @@ export const GAME_REGISTRY = [
           { value: 3000, label: '3,000萬' },
           { value: 5000, label: '5,000萬' },
         ],
-        description: '每完成一整輪進入下一回合時，發給每位存活玩家的固定現金補貼（預設 3,000 萬，可依節奏調整或關閉）。',
+        description: '每完成一整輪進入下一回合時，發給每位存活玩家的固定現金補貼（預設 1,000 萬，可依節奏調整或關閉）。',
       },
       {
         key: 'allowMultiUpgrade',
         label: '同回合連續蓋房（無上限連升）',
         type: 'toggle',
-        description: '預設關閉（標準大富翁規則）：每次踩到空地或己方地塊限買／升級 1 次，須下次再踩到才能繼續加蓋；開啟後只要現金足夠，當回合可一次連升至 Lv.4。',
+        description: '預設關閉（標準地產棋規則）：每次踩到空地或己方地塊限買／升級 1 次，須下次再踩到才能繼續加蓋；開啟後只要現金足夠，當回合可一次連升至 Lv.4。',
       },
     ],
-    tags: ['台灣大富翁', '台股正2反2', '實價登錄', '宮廟求籤', '2-4人P2P'],
-    summary: '32 格全車站環島大富翁！結合區域實價登錄房產升級、房貸槓桿、台股 0050／正2／反1／反2 K線看盤與損益追蹤、28 站專屬在地事件與八大宮廟求籤。',
+    tags: ['千萬富翁', '台股正2反2', '實價登錄', '宮廟求籤', '2-4人P2P'],
+    summary: '32 格全車站環島千萬富翁！結合區域實價登錄房產升級、房貸槓桿、台股 0050／正2／反1／反2 K線看盤與損益追蹤、28 站專屬在地事件與八大宮廟求籤。',
     previewSvg: `<svg viewBox="0 0 120 76" width="110" height="70">
       <defs>
         <linearGradient id="tm-prev-bg" x1="0" y1="0" x2="1" y2="1">

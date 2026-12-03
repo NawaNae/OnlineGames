@@ -29,9 +29,11 @@ import {
   getBaseToll,
   getDisasterRepairMult,
   getBuildingName,
+  resolveLocalEventCg,
 } from './TaiwanMonopolyData.js';
 
 const MAX_LOGS = 80;
+const MAX_CUES = 8;
 const MAX_CANDLES = 24;
 const PRE_GAME_BARS = 7;
 
@@ -292,6 +294,8 @@ export class TaiwanMonopolyModel extends BaseGameModel {
 
     this.broadcastSeq = 0;
     this.lastBroadcast = null; // { seq, side, text, tone }
+    this.cueSeq = 0;
+    this.eventCues = []; // bounded queue of structured CG visual cues
     this.logs = [];
     const modeLabel = this.maxRounds === 0 ? '破產淘汰制（無限回合）' : `${this.maxRounds} 回合制`;
     const buildRuleLabel = this.allowMultiUpgrade ? '可連升' : '標準單次升級';
@@ -313,6 +317,39 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       tone,
     };
     this._recordLog(`【第${this.round}輪】${text}`);
+  }
+
+  _pushCue({
+    kind,
+    tier = 'minor',
+    tone = 'info',
+    side = null,
+    title = '',
+    subtitle = '',
+    stat = '',
+    stationName = '',
+    revealMode = null,
+    gradeLabel = '',
+  }) {
+    if (!kind) return;
+    this.cueSeq += 1;
+    const cue = {
+      seq: this.cueSeq,
+      kind,
+      tier,
+      tone,
+      side,
+      title,
+      subtitle,
+      stat,
+      stationName,
+    };
+    if (revealMode) cue.revealMode = revealMode;
+    if (gradeLabel) cue.gradeLabel = gradeLabel;
+    this.eventCues.push(cue);
+    if (this.eventCues.length > MAX_CUES) {
+      this.eventCues.splice(0, this.eventCues.length - MAX_CUES);
+    }
   }
 
   _getStockValue(player) {
@@ -405,6 +442,15 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     }
 
     this._emitBroadcast(side, `💀 ${side + 1} 號玩家因「${reason}」宣告破產淘汰，名下房產全數充公！`, 'danger');
+    this._pushCue({
+      kind: 'bankrupt',
+      tier: 'major',
+      tone: 'danger',
+      side,
+      title: `${side + 1} 號玩家破產淘汰！`,
+      subtitle: `因「${reason}」資金歸零，名下房產全數充公`,
+      stat: '破產退場',
+    });
     this._checkSurvivorWin();
   }
 
@@ -472,10 +518,19 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     return Math.max(0, amount);
   }
 
-  _sendToHospital(player, turns = 1, headline = '意外送醫') {
+  _sendToHospital(player, turns = 1, headline = '意外送醫', cgKind = 'hospital') {
     if (player.buffs.mazuShield > 0) {
       player.buffs.mazuShield -= 1;
       this._emitBroadcast(player.side, `🛡️ ${player.side + 1} 號玩家的「媽祖護身符」發威，成功擋下${headline}！`, 'bull');
+      this._pushCue({
+        kind: 'mazu_shield',
+        tier: 'major',
+        tone: 'bull',
+        side: player.side,
+        title: '媽祖護身符發威！',
+        subtitle: `${player.side + 1} 號玩家成功擋下「${headline}」，平安無事！`,
+        stat: '免除住院',
+      });
       return false;
     }
     player.pos = 9; // 急診室
@@ -486,6 +541,16 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       `🚑 ${player.side + 1} 號玩家遭遇「${headline}」，送往急診室休養 ${turns} 回合！（獲得「大難不死」Buff）`,
       'danger',
     );
+    this._pushCue({
+      kind: cgKind || 'hospital',
+      tier: 'major',
+      tone: 'danger',
+      side: player.side,
+      title: headline,
+      subtitle: `${player.side + 1} 號玩家緊急送往急診室休養 ${turns} 回合！（獲「大難不死」Buff）`,
+      stat: `住院 ${turns} 回合`,
+      stationName: '急診室',
+    });
     return true;
   }
 
@@ -502,6 +567,16 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     if (passedStart && tile.id !== 0) {
       player.cash += TM_START_PASS_BONUS;
       this._recordLog(`【第${this.round}輪】💰 ${player.side + 1} 號玩家經過台北車站，領取政府普發現金 +${TM_START_PASS_BONUS} 萬！`);
+      this._pushCue({
+        kind: 'cash_handout',
+        tier: 'major',
+        tone: 'bull',
+        side: player.side,
+        title: '政府普發現金！',
+        subtitle: `${player.side + 1} 號玩家經過台北車站，領取環島紅包入帳！`,
+        stat: `+${TM_START_PASS_BONUS} 萬`,
+        stationName: '台北車站',
+      });
     }
 
     // Corner landing
@@ -514,8 +589,19 @@ export class TaiwanMonopolyModel extends BaseGameModel {
           desc: `領取政府普發現金 +${TM_START_PASS_BONUS} 萬！亦可順路花 10 萬於龍山寺求籤。`,
           tone: 'bull',
           tileId: tile.id,
+          cgKind: 'cash_handout',
         };
         this._emitBroadcast(player.side, `💰 ${player.side + 1} 號玩家抵達台北車站，領取普發現金 +${TM_START_PASS_BONUS} 萬！`, 'bull');
+        this._pushCue({
+          kind: 'cash_handout',
+          tier: 'major',
+          tone: 'bull',
+          side: player.side,
+          title: '政府普發現金！',
+          subtitle: `${player.side + 1} 號玩家抵達台北車站，領取環島紅包！`,
+          stat: `+${TM_START_PASS_BONUS} 萬`,
+          stationName: '台北車站',
+        });
       } else if (tile.corner === 'hosp') {
         this.lastLocalEvent = {
           badge: '急診室',
@@ -596,19 +682,23 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     const flaCut = negCut + (lucky ? 0.30 : 0.40);
 
     let ev = null;
+    let category = 'flavor';
     let badge = '在地事件';
     let tone = 'calm';
 
     if (roll < posCut) {
       ev = this._pick(pool.positive);
+      category = 'positive';
       badge = '正面福利';
       tone = 'bull';
     } else if (roll < negCut) {
       ev = this._pick(pool.negative);
+      category = 'negative';
       badge = '在地人禍';
       tone = 'danger';
     } else if (roll < flaCut) {
       ev = this._pick(pool.flavor);
+      category = 'flavor';
       badge = '在地趣聞';
       tone = 'info';
     } else {
@@ -627,92 +717,123 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     }
 
     let extraNote = '';
+    let cueKind = resolveLocalEventCg(ev, category);
+    let cueStat = '';
+    let cueTier = 'minor';
 
     if (ev.cash) {
       player.cash += ev.cash;
       extraNote = ev.cash > 0 ? `現金 +${ev.cash} 萬` : `現金 ${ev.cash} 萬`;
+      cueStat = ev.cash > 0 ? `+${ev.cash} 萬` : `${ev.cash} 萬`;
     }
     if (ev.extraRoll) {
       this.extraRollThisTurn = true;
       extraNote = '本回合結束後可額外再擲一次骰子！';
+      cueStat = '額外擲骰 +1';
     }
     if (ev.tileSurge) {
       tile.surge = clamp((tile.surge || 0) + ev.tileSurge, -40, 120);
       extraNote = `${tile.name}地價 +${ev.tileSurge}%！`;
+      cueStat = `${tile.name} +${ev.tileSurge}%`;
+      if (ev.tileSurge >= 20) cueTier = 'major';
     }
     if (ev.skipTurns) {
       if (player.buffs.mazuShield > 0) {
         player.buffs.mazuShield -= 1;
         extraNote = '媽祖護身符發威，順利避開塞車停走！';
         tone = 'bull';
+        cueKind = 'mazu_shield';
+        cueTier = 'major';
+        cueStat = '護身符擋災';
       } else {
         player.skipTurns += ev.skipTurns;
         extraNote = `下回合停走 ${ev.skipTurns} 次`;
+        cueStat = `停走 ${ev.skipTurns} 回合`;
       }
     }
     if (ev.doubleRegion) {
       player.doubleRentRegion = ev.doubleRegion;
       extraNote = '本輪區域房產過路費 2 倍！';
+      cueStat = '區域租金 ×2';
+      cueTier = 'major';
     }
     if (ev.grantMazu) {
       player.buffs.mazuShield += 1;
       extraNote = '獲得「媽祖護身符」×1';
+      cueKind = 'mazu_shield';
+      cueTier = 'major';
+      cueStat = '媽祖護身符 +1';
     }
     if (ev.diceBonus) {
       player.buffs.diceBonus += ev.diceBonus;
       extraNote = `下次擲骰點數 +${ev.diceBonus}`;
+      cueStat = `下次骰點 +${ev.diceBonus}`;
     }
     if (ev.grantTicket) {
       player.buffs.freeTicket += 1;
       extraNote = '獲得「免費國內線機票」×1';
+      cueKind = 'airplane_fly';
+      cueTier = 'major';
+      cueStat = '免費機票 +1';
     }
     if (ev.cleanseAndCash) {
       player.debuffs.cursed = 0;
       player.skipTurns = 0;
       player.cash += ev.cleanseAndCash;
       extraNote = `解除所有負面狀態，現金 +${ev.cleanseAndCash} 萬`;
+      cueStat = `解厄 +${ev.cleanseAndCash} 萬`;
     }
     if (ev.freeUpgradeOrCash) {
       if (tile.owner === player.side && tile.lv < 4) {
         tile.lv += 1;
         extraNote = `${tile.name}免費升級至 Lv.${tile.lv}！`;
+        cueStat = `免費升 Lv.${tile.lv}`;
       } else {
         player.cash += ev.freeUpgradeOrCash;
         extraNote = `獲得老宅補助 +${ev.freeUpgradeOrCash} 萬`;
+        cueStat = `+${ev.freeUpgradeOrCash} 萬`;
       }
     }
     if (ev.hospital) {
-      this._sendToHospital(player, ev.hospital, ev.title);
+      const hospCg = resolveLocalEventCg(ev, category);
+      this._sendToHospital(player, ev.hospital, ev.title, hospCg);
       this.lastLocalEvent = {
         badge,
         title: `🚑 ${ev.title}`,
         desc: ev.desc,
         tone: 'danger',
         tileId: player.pos,
+        cgKind: hospCg,
       };
       return;
     }
     if (ev.gambleHospital) {
       if (this._rand() < ev.gambleHospital) {
-        this._sendToHospital(player, 1, ev.title);
+        this._sendToHospital(player, 1, ev.title, 'hospital');
         this.lastLocalEvent = {
           badge: '閃避失敗',
           title: `🚑 ${ev.title}`,
           desc: '閃避不及輕微擦傷送醫休養 1 回合（獲大難不死 Buff）！',
           tone: 'danger',
           tileId: player.pos,
+          cgKind: 'hospital',
         };
         return;
       }
       extraNote = '身手矯健 70% 成功閃過，虛驚一場！';
-      tone = 'info';
+      tone = 'bull';
+      cueKind = 'mystery_dodge';
+      cueStat = '成功閃避！';
     }
     if (ev.randomTeleport) {
       const target = this._randInt(1, 31);
       if (target !== 9) {
         player.pos = target;
         extraNote = `被強風吹飛至「${this.tiles[target].name}」！`;
+        cueStat = `吹飛 → ${this.tiles[target].name}`;
       }
+      cueKind = 'blown_away';
+      cueTier = 'major';
     }
     if (ev.moveForward) {
       const prev = player.pos;
@@ -721,6 +842,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
         player.cash += TM_START_PASS_BONUS;
       }
       extraNote = `活力充沛多前進 ${ev.moveForward} 格抵達「${this.tiles[player.pos].name}」！`;
+      cueStat = `多前進 +${ev.moveForward} 格`;
     }
 
     this.lastLocalEvent = {
@@ -729,6 +851,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       desc: extraNote ? `${ev.desc}（${extraNote}）` : ev.desc,
       tone,
       tileId: player.pos,
+      cgKind: cueKind,
     };
 
     this._emitBroadcast(
@@ -736,6 +859,17 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       `${player.side + 1} 號玩家於「${tile.name}」觸發【${ev.title}】${extraNote ? `：${extraNote}` : ''}`,
       tone,
     );
+
+    this._pushCue({
+      kind: cueKind,
+      tier: cueTier,
+      tone,
+      side: player.side,
+      title: ev.title,
+      subtitle: extraNote ? `${ev.desc}（${extraNote}）` : ev.desc,
+      stat: cueStat || badge,
+      stationName: tile.name,
+    });
 
     if (player.cash < 0) {
       this._checkDebtOrBankrupt(player.side, ev.title);
@@ -816,18 +950,23 @@ export class TaiwanMonopolyModel extends BaseGameModel {
 
     const sRoll = this._rand();
     let sDelta = 0;
-    if (sRoll < 0.65) {
-      sDelta = 0.01 + this._rand() * 0.05; // +1% ~ +6%
+    // Healthy long-term positive EV (~+1.5%/round total):
+    // 60% normal bull drift (+0.5% ~ +5.0%), 33% normal pullback (-0.5% ~ -4.5%),
+    // 4.5% organic bull rally (+7% ~ +13%), 2.5% rare black swan (-14% ~ -22%).
+    if (sRoll < 0.60) {
+      sDelta = 0.005 + this._rand() * 0.045;
     } else if (sRoll < 0.93) {
-      sDelta = -(0.01 + this._rand() * 0.04); // -1% ~ -5%
+      sDelta = -(0.005 + this._rand() * 0.04);
+    } else if (sRoll < 0.975) {
+      sDelta = 0.07 + this._rand() * 0.06;
     } else {
-      sDelta = -(0.18 + this._rand() * 0.10); // -18% ~ -28% black swan
+      sDelta = -(0.14 + this._rand() * 0.08);
     }
 
-    // 3. Layer 1 Global Event (45% trigger rate, 55% calm)
+    // 3. Layer 1 Global Event (40% trigger rate, 60% calm normal volatility)
     let triggeredEvent = null;
     let surgeTileName = null;
-    if (this._rand() < 0.45) {
+    if (this._rand() < 0.40) {
       triggeredEvent = this._pick(TM_GLOBAL_EVENTS);
       sDelta += triggeredEvent.stockDelta || 0;
       hDelta += triggeredEvent.housingDelta || 0;
@@ -885,10 +1024,39 @@ export class TaiwanMonopolyModel extends BaseGameModel {
 
     // 5. Apply TAIEX & ETF prices + append OHLC candles + check >30% stock crash survivor buff
     const prevStockVals = this.players.map((p) => this._getStockValue(p));
-    const clampedSDelta = clamp(sDelta, -0.35, 0.30);
+    const clampedSDelta = clamp(sDelta, -0.32, 0.32);
     const prevTaiex = this.taiex;
     this.taiex = Math.max(4000, Math.round(this.taiex * (1 + clampedSDelta)));
     this.taiexPct = roundTo(clampedSDelta * 100, 1);
+
+    if (!triggeredEvent) {
+      const sign = this.taiexPct > 0 ? '+' : '';
+      if (this.taiexPct >= 6.5) {
+        this.globalEvent = {
+          triggered: false,
+          id: null,
+          title: '買盤急拉',
+          text: `📈 資金買盤湧入！台股無預警急拉 ${sign}${this.taiexPct.toFixed(1)}%`,
+          tone: 'bull',
+        };
+      } else if (this.taiexPct <= -6.5) {
+        this.globalEvent = {
+          triggered: false,
+          id: null,
+          title: '突發黑天鵝',
+          text: `📉 市場突發黑天鵝！台股急挫 ${this.taiexPct.toFixed(1)}%`,
+          tone: 'danger',
+        };
+      } else {
+        this.globalEvent = {
+          triggered: false,
+          id: null,
+          title: '正常開盤',
+          text: `今日全台風平浪靜，台股正常波動 ${sign}${this.taiexPct.toFixed(1)}%`,
+          tone: 'calm',
+        };
+      }
+    }
 
     this.taiexHistory.push(makeCandle({
       round: this.round,
@@ -923,6 +1091,52 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       }
     });
 
+    // Emit Layer 1 Global Event or Big Market Swing CG cue with live TAIEX / Housing figures
+    if (triggeredEvent) {
+      const pctSign = this.taiexPct >= 0 ? '+' : '';
+      const hSign = this.housingPct >= 0 ? '+' : '';
+      const statParts = [`台股 ${pctSign}${this.taiexPct.toFixed(1)}%`];
+      if (surgeTileName) {
+        statParts.push(`${surgeTileName} +${triggeredEvent.surgeDelta}%`);
+      } else if (Math.abs(this.housingPct) >= 1) {
+        statParts.push(`房價 ${hSign}${this.housingPct.toFixed(1)}%`);
+      }
+      this._pushCue({
+        kind: triggeredEvent.cg || (this.taiexPct >= 0 ? 'stock_surge' : 'stock_crash'),
+        tier: 'major',
+        tone: triggeredEvent.tone || (this.taiexPct >= 0 ? 'bull' : 'danger'),
+        side: null,
+        title: triggeredEvent.title,
+        subtitle: surgeTileName
+          ? `${triggeredEvent.desc}（${surgeTileName}地價 +${triggeredEvent.surgeDelta}%）`
+          : triggeredEvent.desc,
+        stat: statParts.join(' · '),
+        stationName: `第 ${this.round} 輪全國大事`,
+      });
+    } else if (this.taiexPct >= 6.5) {
+      this._pushCue({
+        kind: 'stock_surge',
+        tier: 'major',
+        tone: 'bull',
+        side: null,
+        title: '台股多頭狂飆大漲！',
+        subtitle: `加權指數站上 ${this.taiex.toLocaleString()} 點，多軍正2獲利爆棚！`,
+        stat: `TAIEX +${this.taiexPct.toFixed(1)}%`,
+        stationName: `第 ${this.round} 輪盤勢`,
+      });
+    } else if (this.taiexPct <= -6.5) {
+      this._pushCue({
+        kind: 'stock_crash',
+        tier: 'major',
+        tone: 'danger',
+        side: null,
+        title: '台股黑天鵝急挫大跌！',
+        subtitle: `加權指數重挫至 ${this.taiex.toLocaleString()} 點，空軍反2逆轉大賺！`,
+        stat: `TAIEX ${this.taiexPct.toFixed(1)}%`,
+        stationName: `第 ${this.round} 輪盤勢`,
+      });
+    }
+
     // 6. Per-round cash stipend & 0050 Dividend every 3 rounds (2%)
     const isDividendRound = this.round % 3 === 0;
     const etf0050 = this.etfs.find((e) => e.code === '0050');
@@ -944,6 +1158,15 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       if (prevVal >= 200 && nextVal < prevVal * 0.7) {
         p.buffs.survivorLuck = Math.max(p.buffs.survivorLuck, 2);
         this._recordLog(`【第${this.round}輪】🔥 ${p.side + 1} 號玩家單輪股市重傷逾 30% 仍存活，觸發「大難不死，必有後福」！`);
+        this._pushCue({
+          kind: 'mazu_shield',
+          tier: 'major',
+          tone: 'bull',
+          side: p.side,
+          title: '大難不死，必有後福！',
+          subtitle: `${p.side + 1} 號玩家挺過股災暴擊，接下來幸運機率大幅提升！`,
+          stat: '幸運 Buff ×2',
+        });
       }
 
       // 0050 dividend
@@ -988,6 +1211,15 @@ export class TaiwanMonopolyModel extends BaseGameModel {
           if (p.buffs.mazuShield > 0) {
             p.buffs.mazuShield -= 1;
             this._recordLog(`【第${this.round}輪】🛡️ ${p.side + 1} 號玩家的「媽祖護身符」發威，免除本次天災修繕費 ${repairTotal} 萬！`);
+            this._pushCue({
+              kind: 'mazu_shield',
+              tier: 'major',
+              tone: 'bull',
+              side: p.side,
+              title: '媽祖護身符擋下天災！',
+              subtitle: `${p.side + 1} 號玩家成功免除天災修繕費 ${repairTotal.toLocaleString()} 萬！`,
+              stat: `省下 ${repairTotal.toLocaleString()} 萬`,
+            });
           } else {
             if (p.debuffs.cursed > 0) repairTotal = Math.round(repairTotal * 1.5);
             p.cash -= repairTotal;
@@ -1290,33 +1522,47 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     let resultTitle = '';
     let resultDesc = '';
     let tone = 'info';
+    let cgKind = 'temple_mid_luck';
+    let cueStat = '';
+    let gradeLabel = '中吉';
 
     // 15% 大吉 / 65% 中吉平籤 / 20% 大凶天罰
     if (r < 0.15) {
       tone = 'bull';
+      cgKind = 'temple_great_luck';
+      gradeLabel = '大吉';
       if (this._rand() < 0.5) {
         player.buffs.mazuShield += 1;
         resultTitle = '⛩️ 大吉！獲賜「媽祖護身符」';
         resultDesc = '神明保佑！自動抵擋下次天災修繕費或住院意外。';
+        cueStat = '媽祖護身符 ×1';
       } else {
         player.buffs.wealthGod += 3;
         resultTitle = '⛩️ 大吉！獲賜「財神發財金」';
         resultDesc = '財源滾滾！未來 3 回合你名下房產過路費收入 +25%！';
+        cueStat = '收租 +25% (3回合)';
       }
     } else if (r < 0.80) {
       tone = 'bull';
+      cgKind = 'temple_mid_luck';
       if (this._rand() < 0.55) {
+        gradeLabel = '中吉';
         const bonus = this._randInt(50, 100);
         player.cash += bonus;
         resultTitle = `⛩️ 中吉！香火發財金 +${bonus} 萬`;
         resultDesc = `平順吉兆，現場領得發財金 +${bonus} 萬！`;
+        cueStat = `+${bonus} 萬`;
       } else {
+        gradeLabel = '平吉';
         player.buffs.buyDiscount += 1;
         resultTitle = '⛩️ 平吉！獲「購地 9 折券」';
         resultDesc = '下次購買空地享 9 折優惠（自動套用）。';
+        cueStat = '購地 9 折券';
       }
     } else {
       tone = 'danger';
+      cgKind = 'curse_god';
+      gradeLabel = '大凶';
       player.debuffs.cursed = Math.max(player.debuffs.cursed, 2);
       const mortgagedCount = this.tiles.filter((t) => t.owner === player.side && t.mortgaged).length;
       const evilLandlord = player.recentHighToll || mortgagedCount >= 2;
@@ -1325,6 +1571,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       resultDesc = evilLandlord
         ? '神明察覺你高槓桿炒房又狂收高額過路費，直接降下天罰！獲得「衰神纏身」2 回合（收租減半、修繕費 +50%）。'
         : '運勢低迷，獲得「衰神纏身」2 回合（過路費收入減半、天災修繕費 +50%）。';
+      cueStat = '衰神纏身 2 回合';
     }
 
     this.lastLocalEvent = {
@@ -1333,8 +1580,22 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       desc: resultDesc,
       tone,
       tileId: tile.id,
+      cgKind,
+      gradeLabel,
     };
     this._emitBroadcast(player.side, `${player.side + 1} 號玩家於 ${tile.name}（${tile.templeName}）求籤：${resultTitle}`, tone);
+    this._pushCue({
+      kind: cgKind,
+      tier: 'major',
+      tone,
+      side: player.side,
+      title: resultTitle.replace(/^[⛩️⚡💀]\s*/, ''),
+      subtitle: resultDesc,
+      stat: cueStat,
+      stationName: `${tile.name}・${tile.templeName || '靈廟'}`,
+      revealMode: 'gacha',
+      gradeLabel,
+    });
     return { ok: true, title: resultTitle, desc: resultDesc };
   }
 
@@ -1372,8 +1633,19 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       desc: prize > 0 ? `獎金直接匯入帳戶 +${prize} 萬！` : '別氣餒，喝杯咖啡繼續環島！',
       tone,
       tileId: tile.id,
+      cgKind: 'receipt_lottery',
     };
     this._emitBroadcast(player.side, `🧾 ${player.side + 1} 號玩家在清水站對雲端發票：${label}`, tone);
+    this._pushCue({
+      kind: 'receipt_lottery',
+      tier: prize >= 80 ? 'major' : 'minor',
+      tone,
+      side: player.side,
+      title: prize > 0 ? `雲端發票中獎！` : '雲端發票差一碼…',
+      subtitle: prize > 0 ? label : '別氣餒，在清水站喝杯熱咖啡繼續環島！',
+      stat: prize > 0 ? `+${prize} 萬` : '銘謝惠顧',
+      stationName: '清水休息站',
+    });
     return { ok: true, prize };
   }
 
@@ -1406,6 +1678,16 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       `✈️ ${player.side + 1} 號玩家搭乘${modeName}${useFree ? '（免費票）' : `（-${fee}萬）`}直飛「${targetTile.name}」！`,
       'info',
     );
+    this._pushCue({
+      kind: 'airplane_fly',
+      tier: 'major',
+      tone: 'info',
+      side: player.side,
+      title: `搭乘${modeName}起飛！`,
+      subtitle: `${player.side + 1} 號玩家從高鐵航空樞紐直飛「${targetTile.name}」${useFree ? '（使用免費機票）' : `（票價 -${fee} 萬）`}`,
+      stat: `✈ ${targetTile.name}`,
+      stationName: '高鐵航空',
+    });
 
     this._handleLanding(player, {
       passedStart: false,
@@ -1735,6 +2017,8 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       lastTurnSummary: { ...this.lastTurnSummary },
       broadcastSeq: this.broadcastSeq,
       lastBroadcast: this.lastBroadcast ? { ...this.lastBroadcast } : null,
+      cueSeq: this.cueSeq,
+      eventCues: this.eventCues.map((c) => ({ ...c })),
       logs: [...this.logs],
       options: {
         playerCount: this.playerCount,
@@ -1831,6 +2115,8 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       lastTurnSummary: { ...this.lastTurnSummary },
       broadcastSeq: this.broadcastSeq,
       lastBroadcast: this.lastBroadcast ? { ...this.lastBroadcast } : null,
+      cueSeq: this.cueSeq,
+      eventCues: this.eventCues.map((c) => ({ ...c })),
       logs: [...this.logs],
     };
   }
@@ -1943,6 +2229,8 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     this.lastTurnSummary = data.lastTurnSummary ? { ...data.lastTurnSummary } : { actor: 0, dice: null, tileId: 0, passedStart: false };
     this.broadcastSeq = Number(data.broadcastSeq) || 0;
     this.lastBroadcast = data.lastBroadcast ? { ...data.lastBroadcast } : null;
+    this.cueSeq = Number(data.cueSeq) || 0;
+    this.eventCues = Array.isArray(data.eventCues) ? data.eventCues.map((c) => ({ ...c })) : [];
     this.logs = Array.isArray(data.logs) ? [...data.logs] : [];
   }
 }

@@ -1,9 +1,9 @@
 export const TM_VALID_PLAYER_COUNTS = Object.freeze([2, 3, 4]);
 export const TM_VALID_MAX_ROUNDS = Object.freeze([0, 15, 25]);
-export const TM_INITIAL_CASH = 10000;
+export const TM_INITIAL_CASH = 6000;
 export const TM_INITIAL_CASH_MIN = 1000;
 export const TM_INITIAL_CASH_MAX = 100000;
-export const TM_DEFAULT_ROUND_INCOME = 3000;
+export const TM_DEFAULT_ROUND_INCOME = 1000;
 export const TM_ROUND_INCOME_MIN = 0;
 export const TM_ROUND_INCOME_MAX = 50000;
 export const TM_START_PASS_BONUS = 300;
@@ -159,6 +159,7 @@ export function getBuildingName(zone, lv) {
 export const TM_GLOBAL_EVENTS = Object.freeze([
   {
     id: 'missile_alert',
+    cg: 'missile_alert',
     title: '飛彈飛越台灣上空簡訊',
     desc: '手機警報大響，台灣人馬照跑舞照跳，大盤僅微震 -2%。',
     stockDelta: -0.02,
@@ -167,17 +168,19 @@ export const TM_GLOBAL_EVENTS = Object.freeze([
   },
   {
     id: 'military_drill',
+    cg: 'stock_crash',
     title: '繞台實彈軍演',
-    desc: '外資短線恐慌撤離，台股大盤急跌 -18%！空軍趁勢大賺。',
-    stockDelta: -0.18,
+    desc: '外資短線恐慌撤離，台股大盤急跌 -16%！空軍趁勢大賺。',
+    stockDelta: -0.16,
     housingDelta: -0.03,
     tone: 'danger',
   },
   {
     id: 'trade_war',
+    cg: 'stock_crash',
     title: '美中貿易戰／關稅大棒',
-    desc: '大盤重挫 -12%，但台商廠房回流帶動桃竹苗地價 +10%！',
-    stockDelta: -0.12,
+    desc: '大盤重挫 -11%，但台商廠房回流帶動桃竹苗地價 +10%！',
+    stockDelta: -0.11,
     housingDelta: 0,
     surgeRegion: 'taozhumiao',
     surgeDelta: 10,
@@ -185,9 +188,10 @@ export const TM_GLOBAL_EVENTS = Object.freeze([
   },
   {
     id: 'ai_keynote',
+    cg: 'stock_surge',
     title: 'AI 教父來台演講',
-    desc: '皮衣教主逛夜市點名供應鏈！大盤狂飆 +15%，新竹地價 +10%！',
-    stockDelta: 0.15,
+    desc: '皮衣教主逛夜市點名供應鏈！大盤狂飆 +22%，新竹地價 +10%！',
+    stockDelta: 0.22,
     housingDelta: 0.03,
     surgeTileIds: [28],
     surgeDelta: 10,
@@ -195,14 +199,16 @@ export const TM_GLOBAL_EVENTS = Object.freeze([
   },
   {
     id: 'rate_cut',
+    cg: 'stock_surge',
     title: '全球降息景氣大好',
-    desc: '資金派對重啟！大盤 +10%、全台房價同步上漲 +12%！',
-    stockDelta: 0.10,
+    desc: '資金派對重啟！大盤大漲 +16%、全台房價同步上漲 +12%！',
+    stockDelta: 0.16,
     housingDelta: 0.12,
     tone: 'bull',
   },
   {
     id: 'housing_crackdown',
+    cg: 'housing_crackdown',
     title: '央行無預警打房',
     desc: '第八波選擇性信用管制出鞘！全台房價重摔 -15%，小心房貸追繳！',
     stockDelta: -0.02,
@@ -211,9 +217,10 @@ export const TM_GLOBAL_EVENTS = Object.freeze([
   },
   {
     id: 'tsm_fab',
+    cg: 'housing_boom',
     title: '護國神山 (TSM) 宣布設廠',
-    desc: '先進封裝新廠落腳熱區！指定站點地價直接飆漲 +30%！',
-    stockDelta: 0.05,
+    desc: '先進封裝新廠落腳熱區！大盤上漲 +10%，指定站點地價直接飆漲 +30%！',
+    stockDelta: 0.10,
     housingDelta: 0.02,
     surgeRandomFrom: [15, 19, 20, 23, 28],
     surgeDelta: 30,
@@ -221,9 +228,10 @@ export const TM_GLOBAL_EVENTS = Object.freeze([
   },
   {
     id: 'typhoon_flood',
+    cg: 'disaster_typhoon',
     title: '豪雨／颱風淹水警報',
     desc: '強降雨襲台！淹水高風險區房產須支付泡水家具重買修繕費（高階建築抗災減免）。',
-    stockDelta: -0.03,
+    stockDelta: -0.02,
     housingDelta: 0,
     disaster: 'flood',
     baseRepair: 90,
@@ -231,9 +239,10 @@ export const TM_GLOBAL_EVENTS = Object.freeze([
   },
   {
     id: 'big_quake',
+    cg: 'disaster_quake',
     title: '有感大地震來襲',
     desc: '地牛翻身！地震高風險區屋主須結算結構與老屋修繕費（Lv.4 減免 80%）。',
-    stockDelta: -0.04,
+    stockDelta: -0.03,
     housingDelta: 0,
     disaster: 'quake',
     baseRepair: 110,
@@ -241,14 +250,64 @@ export const TM_GLOBAL_EVENTS = Object.freeze([
   },
   {
     id: 'tourism_boom',
+    cg: 'housing_boom',
     title: '國旅旺季觀光熱潮',
-    desc: '連假報復性出遊！本輪所有 T2 農業觀光帶過路費翻倍！',
-    stockDelta: 0.02,
+    desc: '連假報復性出遊！大盤 +4%，本輪所有 T2 農業觀光帶過路費翻倍！',
+    stockDelta: 0.04,
     housingDelta: 0.03,
     doubleZone: 'agri',
     tone: 'bull',
   },
 ]);
+
+const TM_FOOD_KEYWORDS = [
+  '吃', '麵', '飯', '湯', '冰', '餅', '茶', '咖啡', '吐司', '夜市',
+  '肉圓', '滷味', '豬腳', '小卷', '碗粿', '草莓', '豆腐', '溫泉蛋',
+  '雞蛋', '糕餅', '米干', '豆干', '生魚片', '炸雞', '早午餐', '珍奶',
+  '包子', '燒餅', '粿條', '香腸', '漢堡', '堡', '糖', '釋迦', '麻油',
+];
+
+function hasAnyKeyword(text, list) {
+  return list.some((k) => text.includes(k));
+}
+
+export function resolveLocalEventCg(ev, category = 'flavor') {
+  if (!ev) return 'flavor_sightseeing';
+  if (ev.cg) return ev.cg;
+  const text = `${ev.title || ''} ${ev.desc || ''}`;
+  if (text.includes('貢丸砸') || (ev.hospital && text.includes('貢丸'))) return 'meatball_hit';
+  if (ev.randomTeleport || text.includes('吹飛') || text.includes('風箏')) return 'blown_away';
+  if (ev.grantTicket || text.includes('熱氣球')) return 'airplane_fly';
+  if (ev.hospital) return 'hospital';
+  if (ev.gambleHospital) return 'mystery_dodge';
+  if (ev.grantMazu) return 'mazu_shield';
+  if (ev.cleanseAndCash) return 'hot_spring';
+  if (ev.skipTurns) return 'traffic_jam';
+  if (ev.tileSurge || ev.doubleRegion || ev.freeUpgradeOrCash) return 'housing_boom';
+  if (ev.extraRoll || ev.diceBonus || ev.moveForward) return 'food_boost';
+  if (text.includes('錢包') || text.includes('扒手') || text.includes('被偷') || text.includes('失竊')) return 'wallet_stolen';
+  if (text.includes('地震') || text.includes('餘震') || text.includes('斷層')) return 'disaster_quake';
+  if (text.includes('淹水') || text.includes('豪雨') || text.includes('暴雨') || text.includes('颱風') || text.includes('發霉') || text.includes('土石') || text.includes('暴漲')) return 'disaster_typhoon';
+  if (text.includes('測速') || text.includes('紅單') || text.includes('違停') || text.includes('拖吊') || text.includes('罰單') || text.includes('罰鍰') || text.includes('檢舉') || text.includes('擦撞')) {
+    return 'speed_ticket';
+  }
+  if (ev.cash && ev.cash < 0) {
+    if (hasAnyKeyword(text, TM_FOOD_KEYWORDS) && ev.cash > -100 && !text.includes('盤子') && !text.includes('看盤')) {
+      return 'snack_spend';
+    }
+    return 'cash_loss';
+  }
+  if (category === 'positive' || (ev.cash && ev.cash > 0)) {
+    if (hasAnyKeyword(text, TM_FOOD_KEYWORDS)) {
+      return 'food_boost';
+    }
+    return 'windfall_cash';
+  }
+  if (category === 'negative') {
+    return 'cash_loss';
+  }
+  return 'flavor_sightseeing';
+}
 
 // Layer 2 Local Station Events grouped by region & sentiment (positive | negative | flavor)
 export const TM_LOCAL_EVENTS = Object.freeze({
