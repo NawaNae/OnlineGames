@@ -1191,3 +1191,52 @@ test('TaiwanMonopolyView resets sequence trackers on game replay/reset so walk, 
 
   view.destroy();
 });
+
+test('Transit destination picker groups stations by region in strict North-to-South order', async () => {
+  const { getOrderedTransitGroups, TM_TILES } = await import('../../src/games/taiwan-monopoly/TaiwanMonopolyData.js');
+  const { TaiwanMonopolyView } = await import('../../src/games/taiwan-monopoly/TaiwanMonopolyView.js');
+
+  const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 4242 });
+  const state = model.getState();
+  const groups = getOrderedTransitGroups(state.tiles);
+
+  assert.deepEqual(
+    groups.map((g) => g.id),
+    ['north', 'taozhumiao', 'central', 'south', 'east'],
+  );
+
+  assert.deepEqual(
+    groups.map((g) => g.tiles.map((t) => t.name)),
+    [
+      ['基隆', '汐止', '南港', '松山', '台北車站', '板橋'],
+      ['桃園', '中壢', '新竹', '竹南', '苗栗'],
+      ['清水站', '豐原', '台中', '彰化', '斗六', '嘉義'],
+      ['善化', '台南', '新左營', '高雄', '屏東', '潮州'],
+      ['礁溪', '宜蘭', '羅東', '花蓮', '玉里', '台東', '知本'],
+    ],
+  );
+
+  const flatIds = groups.flatMap((g) => g.tiles.map((t) => t.id));
+  const expectedIds = TM_TILES.filter((t) => t.id !== 9 && t.id !== 16).map((t) => t.id);
+  assert.equal(flatIds.length, expectedIds.length);
+  assert.deepEqual([...flatIds].sort((a, b) => a - b), [...expectedIds].sort((a, b) => a - b));
+
+  // Rendered transit modal buttons must follow the exact North-to-South order
+  const mount = {
+    innerHTML: '',
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const view = new TaiwanMonopolyView(mount);
+  view.openModalId = 'transit';
+  view.render(state, { localSide: 0, motionMode: 'full', getPlayerName: (s) => `P${s + 1}` });
+
+  const renderedIds = [...mount.innerHTML.matchAll(/data-tm-fly="(\d+)"/g)].map((m) => Number(m[1]));
+  assert.deepEqual(renderedIds, flatIds);
+  for (const g of groups) {
+    assert.equal(mount.innerHTML.includes(g.label), true, `Missing region header: ${g.label}`);
+  }
+  view.destroy();
+});

@@ -9386,6 +9386,26 @@ body.is-game-fullscreen[data-fs-orient="landscape"][data-fs-tier="compact"] .rl-
   font-size: 0.72rem;
 }
 
+.tm-transit-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tm-transit-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tm-transit-group-head {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--tm-text-sub);
+  letter-spacing: 0.03em;
+  padding-left: 2px;
+}
+
 .tm-transit-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

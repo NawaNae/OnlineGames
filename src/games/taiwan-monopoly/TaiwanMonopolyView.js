@@ -8,6 +8,7 @@ import {
   getLivePrice,
   getUpgradeCost,
   getBuildingName,
+  getOrderedTransitGroups,
 } from './TaiwanMonopolyData.js';
 import { renderCgSceneSvg, getCgSceneMeta } from './TaiwanMonopolyCG.js';
 
@@ -1675,23 +1676,30 @@ export class TaiwanMonopolyView {
       }
     } else if (this.openModalId === 'transit') {
       title = '✈️ 高鐵／國內線航點選擇';
-      subtitle = myPlayer.buffs?.freeTicket > 0 ? '使用免費國內線機票（本次 0 萬）' : `票價 ${TM_TRANSIT_FEE} 萬 · 選擇要直飛的車站`;
-      const targets = state.tiles.filter((t) => t.id !== 16 && t.id !== 9);
+      subtitle = myPlayer.buffs?.freeTicket > 0 ? '使用免費國內線機票（本次 0 萬）· 由北到南選擇車站' : `票價 ${TM_TRANSIT_FEE} 萬 · 由北到南選擇要直飛的車站`;
+      const startBonus = state.startPassBonus ?? TM_START_PASS_BONUS;
+      const groups = getOrderedTransitGroups(state.tiles);
       bodyHtml = `
-        <div class="tm-transit-grid">
-          ${targets.map((t) => {
-            const startBonus = state.startPassBonus ?? TM_START_PASS_BONUS;
-            const ownerName = t.owner !== null ? this._nameOf(t.owner) : '空地';
-            const badge = t.type === 'corner'
-              ? (t.corner === 'start' ? (startBonus > 0 ? `起點+${fmtNum(startBonus)}` : '起點') : t.sub)
-              : `${t.livePrice}萬 · ${ownerName}`;
-            return `
-              <button type="button" class="tm-transit-item" data-tm-fly="${t.id}">
-                <span class="tm-transit-name">${t.temple ? '⛩️' : ''}${esc(t.name)}</span>
-                <span class="tm-transit-sub tm-num">${esc(badge)}</span>
-              </button>
-            `;
-          }).join('')}
+        <div class="tm-transit-groups">
+          ${groups.map((group) => `
+            <div class="tm-transit-group">
+              <div class="tm-transit-group-head">${esc(group.label)}</div>
+              <div class="tm-transit-grid">
+                ${group.tiles.map((t) => {
+                  const ownerName = t.owner !== null ? this._nameOf(t.owner) : '空地';
+                  const badge = t.type === 'corner'
+                    ? (t.corner === 'start' ? (startBonus > 0 ? `起點+${fmtNum(startBonus)}` : '起點') : t.sub)
+                    : `${t.livePrice}萬 · ${ownerName}`;
+                  return `
+                    <button type="button" class="tm-transit-item" data-tm-fly="${t.id}">
+                      <span class="tm-transit-name">${t.temple ? '⛩️' : ''}${esc(t.name)}</span>
+                      <span class="tm-transit-sub tm-num">${esc(badge)}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `).join('')}
         </div>
       `;
     }
