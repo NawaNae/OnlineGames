@@ -42,7 +42,7 @@ class MockTransport extends Transport {
 test('TaiwanMonopolyData enforces 32 tiles, zone corrections (Hsinchu T0, Xizhi/Keelung T1), and 8 temple stations', () => {
   assert.deepEqual([...TM_VALID_PLAYER_COUNTS], [2, 3, 4]);
   assert.equal(TM_INITIAL_CASH, 6000);
-  assert.equal(TM_DEFAULT_ROUND_INCOME, 1000);
+  assert.equal(TM_DEFAULT_ROUND_INCOME, 20);
   assert.equal(TM_START_PASS_BONUS, 300);
   assert.equal(TM_INITIAL_TAIEX, 20000);
   assert.equal(TM_TILES.length, 32);
@@ -129,9 +129,11 @@ test('TaiwanMonopolyModel initializes deterministically by seed and tracks globa
   assert.equal(s1.globalEvent.text, TM_CALM_GLOBAL_TEXT);
   assert.equal(s1.players.length, 4);
   assert.equal(s1.initialCash, 6000);
-  assert.equal(s1.roundIncome, 1000);
+  assert.equal(s1.startPassBonus, 300);
+  assert.equal(s1.roundIncome, 20);
   assert.equal(s1.options.initialCash, 6000);
-  assert.equal(s1.options.roundIncome, 1000);
+  assert.equal(s1.options.startPassBonus, 300);
+  assert.equal(s1.options.roundIncome, 20);
   assert.ok(s1.players.every((p) => p.cash === 6000 && p.pos === 0 && !p.bankrupt));
 });
 
@@ -737,12 +739,13 @@ test('Every non-corner station has dedicated geographically accurate local event
   assert.equal(lm.baseDice, 4);
 });
 
-test('Configurable initialCash (default 6,000萬) and roundIncome (default 1,000萬) apply per round, skip bankrupt players, and round-trip cleanly', () => {
-  // Default: 6,000萬 initial cash & 1,000萬 per round
+test('Configurable initialCash (default 6,000萬), startPassBonus (default 300萬), and roundIncome (default 20萬) apply accurately and round-trip cleanly', () => {
+  // Default: 6,000萬 initial cash, 300萬 lap pass bonus & 20萬 per-round survival allowance
   const defModel = new TaiwanMonopolyModel({ playerCount: 3, maxRounds: 25, seed: 2026 });
   let st = defModel.getState();
   assert.equal(st.initialCash, 6000);
-  assert.equal(st.roundIncome, 1000);
+  assert.equal(st.startPassBonus, 300);
+  assert.equal(st.roundIncome, 20);
   assert.ok(st.players.every((p) => p.cash === 6000));
 
   // Eliminate player 2 before round 1 completes so we verify bankrupt players receive 0 roundIncome
@@ -756,51 +759,73 @@ test('Configurable initialCash (default 6,000萬) and roundIncome (default 1,000
 
   st = defModel.getState();
   assert.equal(st.round, 2);
-  assert.equal(st.players[0].cash, 7000);
-  assert.equal(st.players[1].cash, 7000);
+  assert.equal(st.players[0].cash, 6020);
+  assert.equal(st.players[1].cash, 6020);
   assert.equal(st.players[2].cash, 0);
-  assert.ok(st.logs.some((line) => line.includes('1,000 萬')));
+  assert.ok(st.logs.some((line) => line.includes('20 萬')));
 
-  // Custom initialCash = 20,000萬 (2億) & roundIncome = 5,000萬
+  // Custom initialCash = 20,000萬 (2億), startPassBonus = 2,000萬 & roundIncome = 100萬
   const customModel = new TaiwanMonopolyModel({
     playerCount: 2,
     maxRounds: 15,
     initialCash: 20000,
-    roundIncome: 5000,
+    startPassBonus: 2000,
+    roundIncome: 100,
     seed: 2027,
   });
   st = customModel.getState();
   assert.equal(st.initialCash, 20000);
-  assert.equal(st.roundIncome, 5000);
+  assert.equal(st.startPassBonus, 2000);
+  assert.equal(st.roundIncome, 100);
   assert.equal(st.options.initialCash, 20000);
-  assert.equal(st.options.roundIncome, 5000);
+  assert.equal(st.options.startPassBonus, 2000);
+  assert.equal(st.options.roundIncome, 100);
   assert.ok(st.players.every((p) => p.cash === 20000));
 
   // Serialize / deserialize preserves custom values
   const cloned = new TaiwanMonopolyModel();
   cloned.deserialize(customModel.serialize());
   assert.equal(cloned.getState().initialCash, 20000);
-  assert.equal(cloned.getState().roundIncome, 5000);
+  assert.equal(cloned.getState().startPassBonus, 2000);
+  assert.equal(cloned.getState().roundIncome, 100);
 
-  cloned.applyAction({ type: 'roll', side: 0, forcedDice: 1, skipLocalEvent: true });
+  // Verify passing start (tile 30 + dice 4 -> pos 2) awards custom startPassBonus (+2,000萬)
+  const passSnap = cloned.serialize();
+  passSnap.players[0].pos = 30;
+  passSnap.players[1].pos = 30;
+  cloned.deserialize(passSnap);
+
+  cloned.applyAction({ type: 'roll', side: 0, forcedDice: 4, skipLocalEvent: true });
+  assert.equal(cloned.getState().players[0].pos, 2);
+  assert.equal(cloned.getState().players[0].cash, 22000);
+  assert.ok(cloned.getState().eventCues.some((c) => c.kind === 'cash_handout' && c.stat === '+2,000 萬'));
   cloned.applyAction({ type: 'endTurn', side: 0 });
+
+  // Verify landing directly on start (tile 30 + dice 2 -> pos 0) also awards custom startPassBonus (+2,000萬)
   cloned.applyAction({ type: 'roll', side: 1, forcedDice: 2, skipLocalEvent: true });
+  assert.equal(cloned.getState().players[1].pos, 0);
+  assert.equal(cloned.getState().players[1].cash, 22000);
+  assert.ok(cloned.getState().lastLocalEvent.desc.includes('2,000 萬'));
   cloned.applyAction({ type: 'endTurn', side: 1 });
+
+  // End of round 1 grants roundIncome (+100萬) to both alive players
   assert.equal(cloned.getState().round, 2);
-  assert.equal(cloned.getState().players[0].cash, 25000);
-  assert.equal(cloned.getState().players[1].cash, 25000);
+  assert.equal(cloned.getState().players[0].cash, 22100);
+  assert.equal(cloned.getState().players[1].cash, 22100);
 
   // roundIncome = 0 disables per-round cash stipend & persists across serialize/deserialize
   const zeroIncomeModel = new TaiwanMonopolyModel({
     playerCount: 2,
     maxRounds: 25,
     initialCash: 5000,
+    startPassBonus: 700,
     roundIncome: 0,
     seed: 2028,
   });
   const zeroClone = new TaiwanMonopolyModel();
   zeroClone.deserialize(zeroIncomeModel.serialize());
   assert.equal(zeroClone.getState().initialCash, 5000);
+  assert.equal(zeroClone.getState().startPassBonus, 700);
   assert.equal(zeroClone.getState().roundIncome, 0);
   zeroClone.applyAction({ type: 'roll', side: 0, forcedDice: 1, skipLocalEvent: true });
   zeroClone.applyAction({ type: 'endTurn', side: 0 });
@@ -810,7 +835,7 @@ test('Configurable initialCash (default 6,000萬) and roundIncome (default 1,000
   assert.equal(zeroClone.getState().players[0].cash, 5000);
   assert.equal(zeroClone.getState().players[1].cash, 5000);
 
-  // GameSessionController.setRoomOptions updates initialCash and roundIncome seamlessly
+  // GameSessionController.setRoomOptions updates initialCash, startPassBonus, and roundIncome seamlessly
   const ctrl = new GameSessionController({
     model: new TaiwanMonopolyModel(),
     gameView: { render() {} },
@@ -818,14 +843,16 @@ test('Configurable initialCash (default 6,000萬) and roundIncome (default 1,000
     startInLobby: true,
   });
   assert.equal(ctrl.roomOptions.initialCash, 6000);
-  assert.equal(ctrl.roomOptions.roundIncome, 1000);
-  ctrl.setRoomOptions({ initialCash: 15000, roundIncome: 2000 });
+  assert.equal(ctrl.roomOptions.startPassBonus, 300);
+  assert.equal(ctrl.roomOptions.roundIncome, 20);
+  ctrl.setRoomOptions({ initialCash: 15000, startPassBonus: 3000, roundIncome: 50 });
   assert.equal(ctrl.model.getState().initialCash, 15000);
-  assert.equal(ctrl.model.getState().roundIncome, 2000);
+  assert.equal(ctrl.model.getState().startPassBonus, 3000);
+  assert.equal(ctrl.model.getState().roundIncome, 50);
   assert.ok(ctrl.model.getState().players.every((p) => p.cash === 15000));
 });
 
-test('Registry de-identifies Taiwan Tycoon (no 大富翁 trademark) and offers 6,000萬 / 1,000萬 defaults', async () => {
+test('Registry de-identifies Taiwan Tycoon (no 大富翁 trademark) and exposes initialCash, startPassBonus (300..3000), and roundIncome (default 20)', async () => {
   const { GAME_REGISTRY } = await import('../../src/games/registry.js');
   const entry = GAME_REGISTRY.find((g) => g.id === 'taiwan-monopoly');
   assert.ok(entry);
@@ -838,9 +865,30 @@ test('Registry de-identifies Taiwan Tycoon (no 大富翁 trademark) and offers 6
     assert.equal(String(field.description || '').includes('大富翁'), false);
   }
   const cashField = entry.settingsSchema.find((f) => f.key === 'initialCash');
+  const lapBonusField = entry.settingsSchema.find((f) => f.key === 'startPassBonus');
   const incomeField = entry.settingsSchema.find((f) => f.key === 'roundIncome');
-  assert.ok(cashField.options.some((o) => o.value === 6000));
-  assert.ok(incomeField.options.some((o) => o.value === 1000));
+  assert.ok(cashField && cashField.options.some((o) => o.value === 6000));
+  assert.ok(lapBonusField);
+  assert.deepEqual(lapBonusField.options.map((o) => o.value), [300, 500, 700, 1000, 2000, 3000]);
+  assert.ok(incomeField && incomeField.options.some((o) => o.value === 20));
+  assert.ok(incomeField.options.some((o) => o.value === 0));
+
+  // Verify View renders custom startPassBonus and roundIncome dynamically
+  const { TaiwanMonopolyView } = await import('../../src/games/taiwan-monopoly/TaiwanMonopolyView.js');
+  const model = new TaiwanMonopolyModel({ initialCash: 6000, startPassBonus: 2000, roundIncome: 20, seed: 2029 });
+  const mount = {
+    innerHTML: '',
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const view = new TaiwanMonopolyView(mount);
+  view.render(model.getState(), { localSide: 0, motionMode: 'reduced', getPlayerName: (s) => `P${s + 1}` });
+  assert.ok(mount.innerHTML.includes('起點+2,000'), 'Start tile should display dynamic startPassBonus');
+  assert.ok(mount.innerHTML.includes('繞圈 +2,000萬'), 'Top bar should display startPassBonus');
+  assert.ok(mount.innerHTML.includes('每輪 +20萬'), 'Top bar should display roundIncome');
+  view.destroy();
 });
 
 test('Structured eventCues emit graphical CG cues for major & minor events and round-trip serialize', async () => {
@@ -1091,5 +1139,55 @@ test('CG routing distinguishes wallet_stolen, cash_loss, snack_spend, speed_tick
   assert.equal(mount.innerHTML.includes('誠心搖籤祈福中'), true);
   view._revealActiveCue();
   assert.equal(mount.innerHTML.includes(cue.gradeLabel), true, 'Revealed phase must show grade after gacha reveal');
+  view.destroy();
+});
+
+test('TaiwanMonopolyView resets sequence trackers on game replay/reset so walk, CG, and toast animations keep firing', async () => {
+  const { TaiwanMonopolyView } = await import('../../src/games/taiwan-monopoly/TaiwanMonopolyView.js');
+  const mount = {
+    innerHTML: '',
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 9001 });
+  const view = new TaiwanMonopolyView(mount);
+  const ctx = { localSide: 0, motionMode: 'full', getPlayerName: (s) => `P${s + 1}` };
+
+  // Initial render
+  view.render(model.getState(), ctx);
+
+  // Play several actions so moveSeq, cueSeq, and broadcastSeq all advance
+  const sp = model.serialize();
+  sp.players[0].pos = 30;
+  model.deserialize(sp);
+  model.applyAction({ type: 'roll', side: 0, forcedDice: 2, skipLocalEvent: true }); // lands on 台北車站: cash_handout cue + moveSeq=1 + broadcast
+  view.render(model.getState(), ctx);
+  assert.ok(view._seenMoveSeq >= 1);
+  assert.ok(view._seenCueSeq >= 1);
+  assert.ok(view._lastBroadcastSeq >= 1);
+  assert.ok(view._activeCue !== null);
+
+  // Replay / Reset the same model -> same view receives seq=0 state
+  model.reset({ playerCount: 2, maxRounds: 25, seed: 9002 });
+  view.render(model.getState(), ctx);
+  assert.equal(view._seenMoveSeq, 0);
+  assert.equal(view._seenCueSeq, 0);
+  assert.equal(view._lastBroadcastSeq, 0);
+  assert.equal(view._activeCue, null);
+  assert.equal(view._activeToast, null);
+
+  // New game action immediately triggers new moveSeq, CG cue, and broadcast toast again
+  const sp2 = model.serialize();
+  sp2.players[0].pos = 30;
+  model.deserialize(sp2);
+  model.applyAction({ type: 'roll', side: 0, forcedDice: 2, skipLocalEvent: true });
+  view.render(model.getState(), ctx);
+  assert.equal(view._seenMoveSeq, 1);
+  assert.ok(view._seenCueSeq >= 1);
+  assert.ok(view._activeCue !== null, 'CG animation cue must trigger immediately after replay');
+  assert.ok(view._activeToast !== null, 'Broadcast toast must trigger immediately after replay');
+
   view.destroy();
 });

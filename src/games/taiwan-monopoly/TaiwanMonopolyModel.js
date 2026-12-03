@@ -10,6 +10,8 @@ import {
   TM_ROUND_INCOME_MIN,
   TM_ROUND_INCOME_MAX,
   TM_START_PASS_BONUS,
+  TM_START_PASS_BONUS_MIN,
+  TM_START_PASS_BONUS_MAX,
   TM_INITIAL_TAIEX,
   TM_HOSPITAL_DISCHARGE_FEE,
   TM_TRANSIT_FEE,
@@ -238,6 +240,12 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       && rawRoundIncome <= TM_ROUND_INCOME_MAX
       ? rawRoundIncome
       : TM_DEFAULT_ROUND_INCOME;
+    const rawStartPassBonus = Number(options.startPassBonus ?? this.startPassBonus ?? TM_START_PASS_BONUS);
+    this.startPassBonus = Number.isInteger(rawStartPassBonus)
+      && rawStartPassBonus >= TM_START_PASS_BONUS_MIN
+      && rawStartPassBonus <= TM_START_PASS_BONUS_MAX
+      ? rawStartPassBonus
+      : TM_START_PASS_BONUS;
 
     this._initRng(options.seed ?? Date.now(), 0);
 
@@ -299,8 +307,9 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     this.logs = [];
     const modeLabel = this.maxRounds === 0 ? '破產淘汰制（無限回合）' : `${this.maxRounds} 回合制`;
     const buildRuleLabel = this.allowMultiUpgrade ? '可連升' : '標準單次升級';
-    const roundIncomeLabel = this.roundIncome > 0 ? `每輪 +${this.roundIncome.toLocaleString()} 萬` : '每輪配發關閉';
-    this._recordLog(`【開局】環島置產與台股大戰開跑！（${this.playerCount} 人 · ${modeLabel} · ${buildRuleLabel} · 起始現金 ${this.initialCash.toLocaleString()} 萬 · ${roundIncomeLabel}）`);
+    const startBonusLabel = this.startPassBonus > 0 ? `繞圈 +${this.startPassBonus.toLocaleString()} 萬` : '繞圈獎金關閉';
+    const roundIncomeLabel = this.roundIncome > 0 ? `每輪零用金 +${this.roundIncome.toLocaleString()} 萬` : '每輪零用金關閉';
+    this._recordLog(`【開局】環島置產與台股大戰開跑！（${this.playerCount} 人 · ${modeLabel} · ${buildRuleLabel} · 起始現金 ${this.initialCash.toLocaleString()} 萬 · ${startBonusLabel} · ${roundIncomeLabel}）`);
   }
 
   _recordLog(text) {
@@ -564,9 +573,10 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       passedStart,
     };
 
-    if (passedStart && tile.id !== 0) {
-      player.cash += TM_START_PASS_BONUS;
-      this._recordLog(`【第${this.round}輪】💰 ${player.side + 1} 號玩家經過台北車站，領取政府普發現金 +${TM_START_PASS_BONUS} 萬！`);
+    if (passedStart && tile.id !== 0 && this.startPassBonus > 0) {
+      const bonusStr = this.startPassBonus.toLocaleString();
+      player.cash += this.startPassBonus;
+      this._recordLog(`【第${this.round}輪】💰 ${player.side + 1} 號玩家經過台北車站，領取繞圈普發獎金 +${bonusStr} 萬！`);
       this._pushCue({
         kind: 'cash_handout',
         tier: 'major',
@@ -574,7 +584,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
         side: player.side,
         title: '政府普發現金！',
         subtitle: `${player.side + 1} 號玩家經過台北車站，領取環島紅包入帳！`,
-        stat: `+${TM_START_PASS_BONUS} 萬`,
+        stat: `+${bonusStr} 萬`,
         stationName: '台北車站',
       });
     }
@@ -582,26 +592,31 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     // Corner landing
     if (tile.type === 'corner') {
       if (tile.corner === 'start') {
-        player.cash += TM_START_PASS_BONUS;
+        const bonusStr = this.startPassBonus.toLocaleString();
+        player.cash += this.startPassBonus;
         this.lastLocalEvent = {
           badge: '起點普發',
           title: '🏛️ 抵達台北車站（龍山寺）',
-          desc: `領取政府普發現金 +${TM_START_PASS_BONUS} 萬！亦可順路花 10 萬於龍山寺求籤。`,
+          desc: this.startPassBonus > 0
+            ? `領取繞圈普發獎金 +${bonusStr} 萬！亦可順路花 10 萬於龍山寺求籤。`
+            : '回到台北車站起點！亦可順路花 10 萬於龍山寺求籤。',
           tone: 'bull',
           tileId: tile.id,
           cgKind: 'cash_handout',
         };
-        this._emitBroadcast(player.side, `💰 ${player.side + 1} 號玩家抵達台北車站，領取普發現金 +${TM_START_PASS_BONUS} 萬！`, 'bull');
-        this._pushCue({
-          kind: 'cash_handout',
-          tier: 'major',
-          tone: 'bull',
-          side: player.side,
-          title: '政府普發現金！',
-          subtitle: `${player.side + 1} 號玩家抵達台北車站，領取環島紅包！`,
-          stat: `+${TM_START_PASS_BONUS} 萬`,
-          stationName: '台北車站',
-        });
+        if (this.startPassBonus > 0) {
+          this._emitBroadcast(player.side, `💰 ${player.side + 1} 號玩家抵達台北車站，領取繞圈普發獎金 +${bonusStr} 萬！`, 'bull');
+          this._pushCue({
+            kind: 'cash_handout',
+            tier: 'major',
+            tone: 'bull',
+            side: player.side,
+            title: '政府普發現金！',
+            subtitle: `${player.side + 1} 號玩家抵達台北車站，領取環島紅包！`,
+            stat: `+${bonusStr} 萬`,
+            stationName: '台北車站',
+          });
+        }
       } else if (tile.corner === 'hosp') {
         this.lastLocalEvent = {
           badge: '急診室',
@@ -838,8 +853,8 @@ export class TaiwanMonopolyModel extends BaseGameModel {
     if (ev.moveForward) {
       const prev = player.pos;
       player.pos = (player.pos + ev.moveForward) % this.tiles.length;
-      if (player.pos < prev) {
-        player.cash += TM_START_PASS_BONUS;
+      if (player.pos < prev && this.startPassBonus > 0) {
+        player.cash += this.startPassBonus;
       }
       extraNote = `活力充沛多前進 ${ev.moveForward} 格抵達「${this.tiles[player.pos].name}」！`;
       cueStat = `多前進 +${ev.moveForward} 格`;
@@ -1146,7 +1161,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
         if (p.bankrupt) continue;
         p.cash += this.roundIncome;
       }
-      this._recordLog(`【第${this.round}輪】💰 每輪配發資金：存活玩家各領取 +${this.roundIncome.toLocaleString()} 萬！`);
+      this._recordLog(`【第${this.round}輪】💰 每輪存活零用金：存活玩家各領取 +${this.roundIncome.toLocaleString()} 萬！`);
     }
 
     for (const p of this.players) {
@@ -1973,6 +1988,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       playerCount: this.playerCount,
       maxRounds: this.maxRounds,
       initialCash: this.initialCash,
+      startPassBonus: this.startPassBonus,
       roundIncome: this.roundIncome,
       allowMultiUpgrade: this.allowMultiUpgrade,
       round: this.round,
@@ -2024,6 +2040,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
         playerCount: this.playerCount,
         maxRounds: this.maxRounds,
         initialCash: this.initialCash,
+        startPassBonus: this.startPassBonus,
         roundIncome: this.roundIncome,
         allowMultiUpgrade: this.allowMultiUpgrade,
       },
@@ -2064,6 +2081,7 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       playerCount: this.playerCount,
       maxRounds: this.maxRounds,
       initialCash: this.initialCash,
+      startPassBonus: this.startPassBonus,
       roundIncome: this.roundIncome,
       allowMultiUpgrade: this.allowMultiUpgrade,
       round: this.round,
@@ -2138,6 +2156,12 @@ export class TaiwanMonopolyModel extends BaseGameModel {
       && dRoundIncome <= TM_ROUND_INCOME_MAX
       ? dRoundIncome
       : TM_DEFAULT_ROUND_INCOME;
+    const dStartPassBonus = data.startPassBonus !== undefined && data.startPassBonus !== null ? Number(data.startPassBonus) : NaN;
+    this.startPassBonus = Number.isInteger(dStartPassBonus)
+      && dStartPassBonus >= TM_START_PASS_BONUS_MIN
+      && dStartPassBonus <= TM_START_PASS_BONUS_MAX
+      ? dStartPassBonus
+      : TM_START_PASS_BONUS;
     this.allowMultiUpgrade = Boolean(data.allowMultiUpgrade);
     this._initRng(data.seed ?? 1, Number(data.rngStep) || 0);
 

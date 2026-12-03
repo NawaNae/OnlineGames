@@ -1,6 +1,7 @@
 import {
   TM_ZONES,
   TM_SVG_PATHS,
+  TM_START_PASS_BONUS,
   TM_HOSPITAL_DISCHARGE_FEE,
   TM_TRANSIT_FEE,
   TM_TEMPLE_FEE,
@@ -301,8 +302,18 @@ export class TaiwanMonopolyView {
   }
 
   _syncBroadcastToast(state) {
-    if (!state.lastBroadcast || state.broadcastSeq === this._lastBroadcastSeq) return;
-    this._lastBroadcastSeq = state.broadcastSeq;
+    const seq = Number(state.broadcastSeq) || 0;
+    if (!state.lastBroadcast || seq < this._lastBroadcastSeq) {
+      if (this._toastTimer) {
+        clearTimeout(this._toastTimer);
+        this._toastTimer = null;
+      }
+      this._activeToast = null;
+      this._lastBroadcastSeq = seq;
+      return;
+    }
+    if (seq === this._lastBroadcastSeq) return;
+    this._lastBroadcastSeq = seq;
     this._activeToast = {
       ...state.lastBroadcast,
       text: this._formatBroadcastText(state.lastBroadcast.text),
@@ -315,6 +326,31 @@ export class TaiwanMonopolyView {
         if (el) el.classList.add('is-hidden');
       }, 2500);
     }
+  }
+
+  _clearRollAnim() {
+    if (this._rollTimer) {
+      clearTimeout(this._rollTimer);
+      this._rollTimer = null;
+    }
+    if (this._rollCycleTimer) {
+      clearInterval(this._rollCycleTimer);
+      this._rollCycleTimer = null;
+    }
+    this.isRollingAnim = false;
+  }
+
+  _clearCueAnim() {
+    if (this._cueRevealTimer) {
+      clearTimeout(this._cueRevealTimer);
+      this._cueRevealTimer = null;
+    }
+    if (this._cueTimer) {
+      clearTimeout(this._cueTimer);
+      this._cueTimer = null;
+    }
+    this._cueQueue = [];
+    this._activeCue = null;
   }
 
   _clearWalkAnim(notifyEnd = false) {
@@ -335,7 +371,12 @@ export class TaiwanMonopolyView {
       this._seenCueSeq = seq;
       return;
     }
-    if (seq <= this._seenCueSeq) return;
+    if (seq < this._seenCueSeq) {
+      this._clearCueAnim();
+      this._seenCueSeq = seq;
+      return;
+    }
+    if (seq === this._seenCueSeq) return;
     const incoming = Array.isArray(state.eventCues)
       ? state.eventCues.filter((c) => c && c.seq > this._seenCueSeq)
       : [];
@@ -511,6 +552,11 @@ export class TaiwanMonopolyView {
     const moveSeq = state.moveSeq || 0;
     if (prevMoveSeq === null) {
       this._seenMoveSeq = moveSeq;
+    } else if (moveSeq < prevMoveSeq) {
+      // Game was reset / replayed or rolled back via undo — clear stale animations & sync sequence
+      this._clearRollAnim();
+      this._clearWalkAnim(true);
+      this._seenMoveSeq = moveSeq;
     } else if (moveSeq > prevMoveSeq) {
       this._seenMoveSeq = moveSeq;
       const allowAnim = ctx.motionMode !== 'reduced' && typeof window !== 'undefined' && typeof setTimeout === 'function';
@@ -568,7 +614,7 @@ export class TaiwanMonopolyView {
             }).join('')}
             <span class="tm-expand-pill">展開看盤 ▾</span>
           </div>
-          <div class="tm-round-meta tm-num">${state.maxRounds === 0 ? `第 ${state.round} 回合（無限破產戰）` : `第 ${state.round} / ${state.maxRounds} 回合`} ｜ 房價 ${state.housingMult.toFixed(2)}×${state.roundIncome > 0 ? ` ｜ 每輪 +${fmtNum(state.roundIncome)}萬` : ''}</div>
+          <div class="tm-round-meta tm-num">${state.maxRounds === 0 ? `第 ${state.round} 回合（無限破產戰）` : `第 ${state.round} / ${state.maxRounds} 回合`} ｜ 房價 ${state.housingMult.toFixed(2)}×${(state.startPassBonus ?? TM_START_PASS_BONUS) > 0 ? ` ｜ 繞圈 +${fmtNum(state.startPassBonus ?? TM_START_PASS_BONUS)}萬` : ''}${state.roundIncome > 0 ? ` ｜ 每輪 +${fmtNum(state.roundIncome)}萬` : ''}</div>
         </div>
 
         ${toastHtml}
@@ -682,10 +728,11 @@ export class TaiwanMonopolyView {
       if (ownerObj) classes.push('is-owned');
       const tileStyle = `grid-row:${t.row};grid-column:${t.col};${ownerObj ? `--tm-owner-color:${ownerObj.color};` : ''}`;
 
+      const startBonus = state.startPassBonus ?? TM_START_PASS_BONUS;
       let priceText = '';
       let priceCls = 'tm-tile-price tm-num';
       if (t.type === 'corner') {
-        priceText = t.sub;
+        priceText = t.corner === 'start' ? (startBonus > 0 ? `起點+${fmtNum(startBonus)}` : '起點') : t.sub;
       } else if (t.surge && t.surge !== 0) {
         if (this.showSurgePct) {
           priceText = `${t.surge > 0 ? '▲+' : '▼'}${t.surge}%`;
@@ -713,8 +760,8 @@ export class TaiwanMonopolyView {
         : '';
 
       const badgesHtml = `${t.temple ? '<span class="tm-tile-temple" title="宮廟求籤站">⛩</span>' : ''}${t.mortgaged ? '<span class="tm-tile-lock" title="抵押中">抵</span>' : ''}`;
-      const startBonusPop = (t.id === 0 && anim?.passedStartBanner)
-        ? '<span class="tm-pass-start-pop">+300萬</span>'
+      const startBonusPop = (t.id === 0 && anim?.passedStartBanner && startBonus > 0)
+        ? `<span class="tm-pass-start-pop">+${fmtNum(startBonus)}萬</span>`
         : '';
 
       return `
@@ -913,7 +960,7 @@ export class TaiwanMonopolyView {
               <div class="tm-dice-reveal-meta">
                 <div class="tm-walk-status">${esc(statusLine)}</div>
                 <div class="tm-walk-bar"><span style="width:${pct}%;background:${walker.color};"></span></div>
-                ${anim.passedStartBanner ? '<div class="tm-walk-bonus-tag">💰 經過台北車站！政府普發 +300 萬</div>' : ''}
+                ${anim.passedStartBanner && (state.startPassBonus ?? TM_START_PASS_BONUS) > 0 ? `<div class="tm-walk-bonus-tag">💰 經過台北車站！政府普發 +${fmtNum(state.startPassBonus ?? TM_START_PASS_BONUS)} 萬</div>` : ''}
               </div>
             </div>
           </div>
@@ -1591,8 +1638,10 @@ export class TaiwanMonopolyView {
       if (t) {
         title = `${t.temple ? '⛩️ ' : ''}${t.name}`;
         if (t.type === 'corner') {
-          subtitle = `特殊機能轉角格 · ${t.sub}`;
-          bodyHtml = `<div class="tm-log-item">${t.corner === 'start' ? '經過或停留領取政府普發現金 +300 萬，同步可於龍山寺求籤！' : (t.corner === 'hosp' ? '意外住院休養處，隨時可付 150 萬自費單人病房提早出院。' : (t.corner === 'rest' ? '清水休息站：免事喘口氣，免費進行「雲端發票對獎」。' : '高鐵／國內線轉運樞紐：付 150 萬（或用免費機票）任意飛往地圖上任一車站。'))}</div>`;
+          const startBonus = state.startPassBonus ?? TM_START_PASS_BONUS;
+          const cornerSub = t.corner === 'start' ? (startBonus > 0 ? `起點+${fmtNum(startBonus)}` : '起點') : t.sub;
+          subtitle = `特殊機能轉角格 · ${cornerSub}`;
+          bodyHtml = `<div class="tm-log-item">${t.corner === 'start' ? `經過或停留領取繞圈政府普發現金 +${fmtNum(startBonus)} 萬，同步可於龍山寺求籤！` : (t.corner === 'hosp' ? '意外住院休養處，隨時可付 150 萬自費單人病房提早出院。' : (t.corner === 'rest' ? '清水休息站：免事喘口氣，免費進行「雲端發票對獎」。' : '高鐵／國內線轉運樞紐：付 150 萬（或用免費機票）任意飛往地圖上任一車站。'))}</div>`;
         } else {
           const z = TM_ZONES[t.zone];
           const ownerText = t.owner !== null ? `${this._nameOf(t.owner)}（Lv.${t.lv} ${getBuildingName(t.zone, t.lv)}）` : '空地（尚無地主）';
@@ -1631,8 +1680,11 @@ export class TaiwanMonopolyView {
       bodyHtml = `
         <div class="tm-transit-grid">
           ${targets.map((t) => {
+            const startBonus = state.startPassBonus ?? TM_START_PASS_BONUS;
             const ownerName = t.owner !== null ? this._nameOf(t.owner) : '空地';
-            const badge = t.type === 'corner' ? t.sub : `${t.livePrice}萬 · ${ownerName}`;
+            const badge = t.type === 'corner'
+              ? (t.corner === 'start' ? (startBonus > 0 ? `起點+${fmtNum(startBonus)}` : '起點') : t.sub)
+              : `${t.livePrice}萬 · ${ownerName}`;
             return `
               <button type="button" class="tm-transit-item" data-tm-fly="${t.id}">
                 <span class="tm-transit-name">${t.temple ? '⛩️' : ''}${esc(t.name)}</span>
