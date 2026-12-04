@@ -611,10 +611,8 @@ export class RoomView {
     this.handlers = handlers;
     this.isHiddenLocalTest = Boolean(gameMeta.hiddenInfoLocalTest);
     this.allowLocalTest = Boolean(options.allowLocalTest);
-    // Default lobby mode: 'local' for board games, 'host' for hidden-hand games (unless ?localtest=1 or ?room=)
-    this.lobbyMode = options.initialRoomCode
-      ? 'join'
-      : (this.isHiddenLocalTest && !this.allowLocalTest ? 'host' : 'local');
+    // Default lobby mode: 'local' (supports solo vs AI & hotseat) unless joining via ?room=
+    this.lobbyMode = options.initialRoomCode ? 'join' : 'local';
     this.draftJoinCode = String(options.initialRoomCode || '').toUpperCase();
     this.draftJoinPassword = String(options.initialPassword || '');
     this.draftHostPassword = '';
@@ -1222,12 +1220,33 @@ export class RoomView {
       return;
     }
 
+    const botToggleBtn = ev.target.closest('button[data-bot-toggle-side]');
+    if (botToggleBtn) {
+      const side = Number(botToggleBtn.dataset.botToggleSide);
+      const enabled = botToggleBtn.dataset.botEnabled === '1';
+      const curDiff = data.players?.[side]?.botDifficulty || 'medium';
+      this.handlers.onSetSeatBot?.(side, { enabled, difficulty: curDiff });
+      return;
+    }
+
+    const botDiffBtn = ev.target.closest('button[data-bot-diff-side][data-bot-diff]');
+    if (botDiffBtn) {
+      const side = Number(botDiffBtn.dataset.botDiffSide);
+      const difficulty = botDiffBtn.dataset.botDiff;
+      this.handlers.onSetSeatBot?.(side, { enabled: true, difficulty });
+      return;
+    }
+
     const actionBtn = ev.target.closest('button[data-lobby-action]');
     if (!actionBtn) return;
     const act = actionBtn.dataset.lobbyAction;
 
     if (act === 'start') {
       this.handlers.onStartMatch?.();
+    } else if (act === 'fill-bots') {
+      this.handlers.onFillBots?.('medium');
+    } else if (act === 'clear-bots') {
+      this.handlers.onClearBots?.();
     } else if (act === 'toggle-ready') {
       this.handlers.onToggleReady?.(!data.myReady);
     } else if (act === 'switch-player') {
@@ -1686,14 +1705,36 @@ export class RoomView {
 
       const memberRowsHtml = players.map((p, idx) => {
         const roleTag = sideLabels[idx] || `座位 ${idx + 1}`;
-        let readyPill = '';
-        if (!p.isConnected) readyPill = '<span class="lobby-ready-pill waiting">⏳ 等待加入</span>';
-        else if (idx === 0) readyPill = '<span class="lobby-ready-pill host">👑 房主</span>';
-        else if (p.ready) readyPill = '<span class="lobby-ready-pill ok">✅ 已準備</span>';
-        else readyPill = '<span class="lobby-ready-pill pending">⏳ 未準備</span>';
+        let rightHtml = '';
+        if (idx === 0) {
+          rightHtml = '<span class="lobby-ready-pill host">👑 房主</span>';
+        } else if (p.isBot) {
+          if (isHost) {
+            rightHtml = `
+              <div class="lobby-seat-controls">
+                <div class="segmented segmented-compact bot-diff-group" role="group" aria-label="座位 ${idx + 1} 電腦難度">
+                  <button type="button" class="${p.botDifficulty === 'easy' ? 'active' : ''}" data-bot-diff-side="${idx}" data-bot-diff="easy">簡單</button>
+                  <button type="button" class="${p.botDifficulty === 'medium' ? 'active' : ''}" data-bot-diff-side="${idx}" data-bot-diff="medium">中等</button>
+                  <button type="button" class="${p.botDifficulty === 'hard' ? 'active' : ''}" data-bot-diff-side="${idx}" data-bot-diff="hard">困難</button>
+                </div>
+                <button type="button" class="btn btn-sm btn-danger" data-bot-toggle-side="${idx}" data-bot-enabled="0" title="移除電腦">✕</button>
+              </div>
+            `;
+          } else {
+            rightHtml = '<span class="lobby-ready-pill ok">🤖 電腦就緒</span>';
+          }
+        } else if (!p.isConnected) {
+          rightHtml = isHost
+            ? `<button type="button" class="btn btn-sm" data-bot-toggle-side="${idx}" data-bot-enabled="1">+ 🤖 加入電腦</button>`
+            : '<span class="lobby-ready-pill waiting">⏳ 等待加入</span>';
+        } else if (p.ready) {
+          rightHtml = '<span class="lobby-ready-pill ok">✅ 已準備</span>';
+        } else {
+          rightHtml = '<span class="lobby-ready-pill pending">⏳ 未準備</span>';
+        }
 
         return `
-          <div class="lobby-member-row ${p.isConnected ? '' : 'empty'}">
+          <div class="lobby-member-row ${p.isConnected ? '' : 'empty'} ${p.isBot ? 'is-bot' : ''}">
             <div class="lobby-member-left">
               <span class="lobby-member-avatar">${escapeHtml(p.avatar)}</span>
               <div style="min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -1701,7 +1742,7 @@ export class RoomView {
                 <span class="tag">${escapeHtml(roleTag)}</span>
               </div>
             </div>
-            ${readyPill}
+            ${rightHtml}
           </div>
         `;
       }).join('');
@@ -1773,7 +1814,10 @@ export class RoomView {
           <div class="lobby-card">
             <div class="lobby-card-head">
               <span>👥 成員與準備狀態</span>
-              <span class="tag">${players.filter((p) => p.isConnected).length} / ${players.length} 參賽${spectators.length ? ` · ${spectators.length} 觀戰` : ''}</span>
+              <div class="row-inline" style="flex-wrap:wrap;">
+                <span class="tag">${players.filter((p) => p.isConnected).length} / ${players.length} 參賽${spectators.length ? ` · ${spectators.length} 觀戰` : ''}</span>
+                ${isHost && openSeatsCount > 0 ? '<button type="button" class="btn btn-sm" data-lobby-action="fill-bots">🤖 電腦補滿</button>' : ''}
+              </div>
             </div>
             <div class="lobby-members-list">${memberRowsHtml}</div>
             <div class="lobby-spec-section">
@@ -1788,53 +1832,62 @@ export class RoomView {
       return;
     }
 
-    // -------- CASE 2: Pre-room Mode Selector (本地遊戲 / 開設房間 / 加入房間 + 低調本地測試) --------
-    const modeTabsHtml = this.isHiddenLocalTest
-      ? `
-        <div class="lobby-mode-tabs cols-2" role="tablist" aria-label="開房模式選擇">
-          <button type="button" role="tab" aria-selected="${this.lobbyMode === 'host'}" class="lobby-mode-tab ${this.lobbyMode === 'host' ? 'active' : ''}" data-lobby-mode="host">
-            <span class="mode-tab-icon">🌐</span>
-            <span class="mode-tab-title">開設房間</span>
-            <span class="mode-tab-desc">設定人數與規則</span>
-          </button>
-          <button type="button" role="tab" aria-selected="${this.lobbyMode === 'join'}" class="lobby-mode-tab ${this.lobbyMode === 'join' ? 'active' : ''}" data-lobby-mode="join">
-            <span class="mode-tab-icon">🔑</span>
-            <span class="mode-tab-title">加入房間</span>
-            <span class="mode-tab-desc">輸入房號立即就緒</span>
-          </button>
-        </div>
-      `
-      : `
-        <div class="lobby-mode-tabs cols-3" role="tablist" aria-label="遊戲模式選擇">
-          <button type="button" role="tab" aria-selected="${this.lobbyMode === 'local'}" class="lobby-mode-tab ${this.lobbyMode === 'local' ? 'active' : ''}" data-lobby-mode="local">
-            <span class="mode-tab-icon">🏠</span>
-            <span class="mode-tab-title">本地遊戲</span>
-            <span class="mode-tab-desc">單裝置平板對弈</span>
-          </button>
-          <button type="button" role="tab" aria-selected="${this.lobbyMode === 'host'}" class="lobby-mode-tab ${this.lobbyMode === 'host' ? 'active' : ''}" data-lobby-mode="host">
-            <span class="mode-tab-icon">🌐</span>
-            <span class="mode-tab-title">開設房間</span>
-            <span class="mode-tab-desc">P2P 連線邀請</span>
-          </button>
-          <button type="button" role="tab" aria-selected="${this.lobbyMode === 'join'}" class="lobby-mode-tab ${this.lobbyMode === 'join' ? 'active' : ''}" data-lobby-mode="join">
-            <span class="mode-tab-icon">🔑</span>
-            <span class="mode-tab-title">加入房間</span>
-            <span class="mode-tab-desc">輸入房號加入</span>
-          </button>
-        </div>
-      `;
+    // -------- CASE 2: Pre-room Mode Selector (本地／電腦 / 開設房間 / 加入房間) --------
+    const modeTabsHtml = `
+      <div class="lobby-mode-tabs cols-3" role="tablist" aria-label="遊戲模式選擇">
+        <button type="button" role="tab" aria-selected="${this.lobbyMode === 'local'}" class="lobby-mode-tab ${this.lobbyMode === 'local' ? 'active' : ''}" data-lobby-mode="local">
+          <span class="mode-tab-icon">🏠</span>
+          <span class="mode-tab-title">本地／電腦</span>
+          <span class="mode-tab-desc">單人打電腦或同機</span>
+        </button>
+        <button type="button" role="tab" aria-selected="${this.lobbyMode === 'host'}" class="lobby-mode-tab ${this.lobbyMode === 'host' ? 'active' : ''}" data-lobby-mode="host">
+          <span class="mode-tab-icon">🌐</span>
+          <span class="mode-tab-title">開設房間</span>
+          <span class="mode-tab-desc">P2P 連線・可補電腦</span>
+        </button>
+        <button type="button" role="tab" aria-selected="${this.lobbyMode === 'join'}" class="lobby-mode-tab ${this.lobbyMode === 'join' ? 'active' : ''}" data-lobby-mode="join">
+          <span class="mode-tab-icon">🔑</span>
+          <span class="mode-tab-title">加入房間</span>
+          <span class="mode-tab-desc">輸入房號立即加入</span>
+        </button>
+      </div>
+    `;
 
     let bodyHtml = '';
 
     if (this.lobbyMode === 'local') {
       const settingsHtml = this._renderSettingsControls(schema, roomOptions, true, { includePlayerCount: true });
+      const botCount = players.filter((p) => p.isBot).length;
+      const humanCount = players.length - botCount;
+
       const memberRowsHtml = players.map((p, idx) => {
         const roleTag = sideLabels[idx] || `座位 ${idx + 1}`;
-        const nameControl = idx > 0
-          ? `<input type="text" class="lobby-name-input" data-local-name-side="${idx}" value="${escapeHtml(p.nickname)}" maxlength="16" aria-label="設定座位 ${idx + 1} 名稱" />`
-          : `<span class="lobby-member-name">${escapeHtml(p.nickname)} <span class="muted">(你)</span></span>`;
+        const nameControl = idx === 0
+          ? `<span class="lobby-member-name">${escapeHtml(p.nickname)} <span class="muted">(你)</span></span>`
+          : (p.isBot
+            ? `<span class="lobby-member-name">${escapeHtml(p.nickname)}</span>`
+            : `<input type="text" class="lobby-name-input" data-local-name-side="${idx}" value="${escapeHtml(p.nickname)}" maxlength="16" aria-label="設定座位 ${idx + 1} 名稱" />`);
+
+        const rightControls = idx === 0
+          ? '<span class="lobby-ready-pill ok">✓ 就緒</span>'
+          : `
+            <div class="lobby-seat-controls">
+              <div class="segmented segmented-compact" role="group" aria-label="座位 ${idx + 1} 玩家或電腦">
+                <button type="button" class="${!p.isBot ? 'active' : ''}" data-bot-toggle-side="${idx}" data-bot-enabled="0">👤 玩家</button>
+                <button type="button" class="${p.isBot ? 'active' : ''}" data-bot-toggle-side="${idx}" data-bot-enabled="1">🤖 電腦</button>
+              </div>
+              ${p.isBot ? `
+                <div class="segmented segmented-compact bot-diff-group" role="group" aria-label="座位 ${idx + 1} 電腦難度">
+                  <button type="button" class="${p.botDifficulty === 'easy' ? 'active' : ''}" data-bot-diff-side="${idx}" data-bot-diff="easy">簡單</button>
+                  <button type="button" class="${p.botDifficulty === 'medium' ? 'active' : ''}" data-bot-diff-side="${idx}" data-bot-diff="medium">中等</button>
+                  <button type="button" class="${p.botDifficulty === 'hard' ? 'active' : ''}" data-bot-diff-side="${idx}" data-bot-diff="hard">困難</button>
+                </div>
+              ` : ''}
+            </div>
+          `;
+
         return `
-          <div class="lobby-member-row">
+          <div class="lobby-member-row ${p.isBot ? 'is-bot' : ''}">
             <div class="lobby-member-left">
               <span class="lobby-member-avatar">${escapeHtml(p.avatar)}</span>
               <div style="min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -1842,15 +1895,25 @@ export class RoomView {
                 <span class="tag">${escapeHtml(roleTag)}</span>
               </div>
             </div>
-            <span class="lobby-ready-pill ok">✓ 就緒</span>
+            ${rightControls}
           </div>
         `;
       }).join('');
 
+      const hiddenNotice = this.isHiddenLocalTest
+        ? (humanCount > 1
+          ? '<div class="lobby-notice">💡 目前包含多位本地真人玩家，將以單裝置多視角切換顯示；若想各自隱藏手牌，建議改設為「🤖 電腦」或使用「開設房間」。</div>'
+          : (botCount > 0 ? '<div class="lobby-notice lobby-notice-info">🔒 單人對戰電腦模式：僅顯示你的手牌／暗棋，電腦嚴格遵守資訊隱藏規則。</div>' : ''))
+        : '';
+
+      const startLabel = players.length === 1
+        ? '🚀 開始單人遊戲'
+        : (botCount === players.length - 1
+          ? '🚀 開始對戰電腦'
+          : (botCount > 0 ? '🚀 開始本地＋電腦對局' : '🚀 開始本地遊戲'));
+
       bodyHtml = `
-        ${this.isHiddenLocalTest ? `
-          <div class="lobby-notice">🛠️ 本地測試模式（單裝置多視角模擬）。正式遊玩建議使用「開設房間／加入房間」各自看自己的牌面。</div>
-        ` : ''}
+        ${hiddenNotice}
         ${settingsHtml ? `
           <div class="lobby-card">
             <div class="lobby-card-head"><span>⚙️ 對局設定</span></div>
@@ -1859,14 +1922,18 @@ export class RoomView {
         ` : ''}
         <div class="lobby-card">
           <div class="lobby-card-head">
-            <span>👥 ${this.isHiddenLocalTest ? '本地測試座位' : '單裝置玩家'}</span>
-            <span class="tag">${players.length} 人</span>
+            <span>👥 對局座位與電腦難度</span>
+            <div class="row-inline" style="flex-wrap:wrap;">
+              <span class="tag">${players.length} 人${botCount > 0 ? ` · ${botCount} 電腦` : ''}</span>
+              ${players.length >= 2 && botCount < players.length - 1 ? '<button type="button" class="btn btn-sm" data-lobby-action="fill-bots">🤖 全部電腦</button>' : ''}
+              ${players.length >= 2 && botCount > 0 ? '<button type="button" class="btn btn-sm" data-lobby-action="clear-bots">👤 改全玩家</button>' : ''}
+            </div>
           </div>
           <div class="lobby-members-list">${memberRowsHtml}</div>
         </div>
         <div class="lobby-footer">
           <button type="button" class="btn btn-primary lobby-cta-btn" data-lobby-action="start">
-            ${this.isHiddenLocalTest ? '🛠️ 開始本地測試' : '🚀 開始本地遊戲'}
+            ${startLabel}
           </button>
         </div>
       `;
@@ -1944,11 +2011,7 @@ export class RoomView {
       `;
     }
 
-    // Subtle footer links: hidden local test for card/fog games + collapsed advanced fallback
-    const localTestTrigger = this.isHiddenLocalTest && this.lobbyMode !== 'local'
-      ? `<button type="button" class="subtle-text-btn" data-lobby-mode="local">🛠️ 本地測試（單裝置模擬，亦可透過 ?localtest=1 進入）</button>`
-      : '';
-
+    // Collapsed advanced fallback
     const advancedFallback = `
       <details class="lobby-advanced">
         <summary>進階連線工具（同分頁測試／免伺服器手動 WebRTC）</summary>
@@ -1985,7 +2048,6 @@ export class RoomView {
         ${modeTabsHtml}
         ${bodyHtml}
         <div class="lobby-subtle-footer">
-          ${localTestTrigger}
           ${advancedFallback}
         </div>
       </div>
@@ -2058,7 +2120,7 @@ export class RoomView {
     if (undoBtn) {
       undoBtn.style.display = isLobby ? 'none' : '';
       undoBtn.disabled = isLobby || !canUndo || Boolean(pendingProposal) || localSide === -1;
-      undoBtn.textContent = localSide === null ? '悔棋' : '請求悔棋';
+      undoBtn.textContent = isLocal ? '悔棋' : '請求悔棋';
     }
     if (resignBtn) {
       resignBtn.style.display = isLobby ? 'none' : '';
@@ -2128,9 +2190,11 @@ export class RoomView {
         : '佈陣階段：點擊兩枚己方棋子可交換位置';
       turnSub.textContent = `準備進度：${nameOf(0)}${state.ready?.[0] ? '✓' : '…'} / ${nameOf(1)}${state.ready?.[1] ? '✓' : '…'}`;
     } else if (state.turnBannerText) {
-      const resolvedBanner = String(state.turnBannerText).replace(/玩家\s*(\d+)/g, (_, num) => nameOf(Number(num) - 1));
-      turnText.textContent = resolvedBanner;
-      turnSub.textContent = state.turnBannerSub || (localSide === -1 ? '觀戰模式' : '');
+      const replaceNames = (txt) => String(txt).replace(/玩家\s*(\d+)/g, (_, num) => nameOf(Number(num) - 1));
+      turnText.textContent = replaceNames(state.turnBannerText);
+      turnSub.textContent = state.turnBannerSub
+        ? replaceNames(state.turnBannerSub)
+        : (localSide === -1 ? '觀戰模式' : '');
     } else {
       const currentName = nameOf(state.turn);
       const isMyTurn = localSide === null || localSide === state.turn;
@@ -2138,6 +2202,8 @@ export class RoomView {
       if (state.inCheck || state.status === 'check') banner.classList.add('alert');
       if (localSide === -1) {
         turnSub.textContent = '觀戰模式';
+      } else if (players[state.turn]?.isBot) {
+        turnSub.textContent = '🤖 電腦思考中…';
       } else {
         turnSub.textContent = localSide === null
           ? (playerCount === 1 ? '單人挑戰模式' : (playerCount > 2 ? `本地 ${playerCount} 人輪流` : '本地輪流操作'))

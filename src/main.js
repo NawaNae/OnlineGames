@@ -231,6 +231,9 @@ async function mountRoute(route) {
       onSendChat: (text) => activeSession?.sendChat(text),
       onUpdateRoomOptions: (opts) => activeSession?.setRoomOptions(opts),
       onSetLocalName: (side, name) => activeSession?.setLocalPlayerName(side, name),
+      onSetSeatBot: (side, cfg) => activeSession?.setSeatBot(side, cfg),
+      onFillBots: (diff) => activeSession?.fillBots(diff),
+      onClearBots: () => activeSession?.clearBots(),
       onToggleReady: (ready) => activeSession?.setReady(ready),
       onSwitchRole: (role) => activeSession?.switchRole(role),
       onStartMatch: () => activeSession?.startMatch(),
@@ -316,6 +319,7 @@ async function mountRoute(route) {
       preferredJoinRole: initialSpectate ? 'spectator' : 'player',
       gameMeta: meta,
       motionMode: themeModel.getMotionMode(),
+      defaultLocalBots: Boolean(meta.hiddenInfoLocalTest && !allowLocalTest),
     });
 
     // Direct invite link: #/game/<id>?room=XXXXXX[&pwd=YYY][&spectate=1]

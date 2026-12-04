@@ -1,5 +1,11 @@
 import { MESSAGE_TYPES, createMessage, parseMessage } from './network/Protocol.js';
 import { LocalTransport } from './network/LocalTransport.js';
+import {
+  normalizeDifficulty,
+  createBotSeat,
+  resolveBotAction,
+  computeBotDelayMs,
+} from './ai/index.js';
 
 const MAX_HISTORY = 100;
 const DEFAULT_LOCAL_NAMES = ['玩家', '阿明', '小美', '阿凱', '小芳', '阿豪'];
@@ -16,6 +22,9 @@ export class GameSessionController {
     preferredJoinRole = 'player',
     gameMeta = null,
     motionMode = 'full',
+    defaultLocalBots = false,
+    botDelayMs = null,
+    botActionResolver = null,
   }) {
     this.model = model;
     this.gameView = gameView;
@@ -24,7 +33,7 @@ export class GameSessionController {
     this.gameMeta = gameMeta;
     this.motionMode = motionMode;
     this.peerProfile = null;
-    this.seats = []; // Array of { id, nickname, avatar, peerId?, ready } | null
+    this.seats = []; // Array of { id, nickname, avatar, peerId?, ready, isBot?, botDifficulty? } | null
     this.spectators = []; // Array of { id, nickname, avatar, peerId? }
     this._assignedSide = null; // Assigned by Host via ROOM_ROSTER for guests (-1 = spectator)
     this._preferredJoinRole = preferredJoinRole === 'spectator' ? 'spectator' : 'player';
@@ -34,6 +43,16 @@ export class GameSessionController {
     this._joinPassword = '';
     this.localPlayerNames = [...DEFAULT_LOCAL_NAMES];
     this.localPlayerNames[0] = profile?.nickname || '我';
+    this.localSeatBots = Array.from({ length: 6 }, (_, idx) => (
+      defaultLocalBots && idx > 0 ? { difficulty: 'medium' } : null
+    ));
+    this._botDelayMs = typeof botDelayMs === 'number' && botDelayMs >= 0 ? botDelayMs : null;
+    this._botActionResolver = typeof botActionResolver === 'function' ? botActionResolver : null;
+    this._botTimers = new Set();
+    this._botRunToken = 0;
+    this._botFailCount = 0;
+    this._turnAnimBusy = false;
+    this._destroyed = false;
     this.settingsNotice = null;
     this.chatLog = [];
     this.transport = null;
@@ -101,9 +120,9 @@ export class GameSessionController {
       for (let i = 1; i < n; i += 1) {
         if (prev[i]) next[i] = { ...prev[i] };
       }
-      // Move any overflow seated guests into spectators so nobody gets lost on playerCount shrink
+      // Move any overflow seated human guests into spectators so nobody gets lost on playerCount shrink
       for (let i = n; i < prev.length; i += 1) {
-        if (prev[i] && !this.spectators.some((sp) => sp.id === prev[i].id)) {
+        if (prev[i] && !prev[i].isBot && !this.spectators.some((sp) => sp.id === prev[i].id)) {
           this.spectators.push({
             id: prev[i].id,
             nickname: prev[i].nickname,
@@ -140,7 +159,14 @@ export class GameSessionController {
       roomHasPassword: Boolean(this.roomPassword),
       settingsUpdated,
       seats: this.seats.map((s) => (s
-        ? { id: s.id, nickname: s.nickname, avatar: s.avatar, ready: Boolean(s.ready) }
+        ? {
+          id: s.id,
+          nickname: s.nickname,
+          avatar: s.avatar,
+          ready: Boolean(s.ready),
+          isBot: Boolean(s.isBot),
+          botDifficulty: s.botDifficulty || null,
+        }
         : null)),
       spectators: this.spectators.map((sp) => ({
         id: sp.id,
@@ -157,6 +183,168 @@ export class GameSessionController {
     return this._assignedSide !== null ? this._assignedSide : 1;
   }
 
+  isBotSide(side) {
+    const idx = Number(side);
+    const n = this.getPlayerCount();
+    if (!Number.isInteger(idx) || idx < 0 || idx >= n) return false;
+    if (!this.transport || this.transport.role === 'local') {
+      return idx > 0 && Boolean(this.localSeatBots[idx]);
+    }
+    return Boolean(this.seats[idx]?.isBot);
+  }
+
+  getBotDifficulty(side) {
+    const idx = Number(side);
+    if (!this.isBotSide(idx)) return null;
+    if (!this.transport || this.transport.role === 'local') {
+      return this.localSeatBots[idx]?.difficulty || 'medium';
+    }
+    return this.seats[idx]?.botDifficulty || 'medium';
+  }
+
+  hasAnyBot() {
+    const n = this.getPlayerCount();
+    for (let i = 1; i < n; i += 1) {
+      if (this.isBotSide(i)) return true;
+    }
+    return false;
+  }
+
+  hasRemoteHumanGuests() {
+    if (!this.transport || this.transport.role === 'local') return false;
+    return this.seats.some((s, idx) => idx > 0 && s && !s.isBot);
+  }
+
+  hasActiveHumanPlayer() {
+    const state = this.model.getState();
+    const n = this.getPlayerCount();
+    const resigned = state.resignedSides || [];
+    for (let i = 0; i < n; i += 1) {
+      if (!this.isBotSide(i) && !resigned.includes(i)) {
+        if (state.players?.[i]?.bankrupt) continue;
+        if (state.statuses?.[i] === 'broke' || state.statuses?.[i] === 'resigned') continue;
+        if (Array.isArray(state.diceCounts) && state.diceCounts[i] <= 0) continue;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns the effective viewer/controller side for rendering fog-of-war & enforcing turns:
+   * - In P2P mode: same as getLocalSide() (0 for host, assignedSide for guest, -1 for spectator).
+   * - In Local mode: returns 0 when seat 0 is the ONLY human (all seats 1..N-1 are bots),
+   *   so hidden-info games hide AI hands/ships/pieces cleanly! Otherwise returns null (hotseat).
+   */
+  getViewSide() {
+    const netSide = this.getLocalSide();
+    if (netSide !== null) return netSide;
+    const n = this.getPlayerCount();
+    if (n >= 2) {
+      let allOtherBots = true;
+      for (let i = 1; i < n; i += 1) {
+        if (!this.localSeatBots[i]) {
+          allOtherBots = false;
+          break;
+        }
+      }
+      if (allOtherBots) return 0;
+    }
+    return null;
+  }
+
+  setSeatBot(side, { enabled = true, difficulty = 'medium' } = {}) {
+    if (this.transport?.role === 'guest') {
+      return { ok: false, error: '僅房主可管理電腦玩家' };
+    }
+    if (this.roomPhase !== 'lobby') {
+      return { ok: false, error: '請先返回房間大廳再變更電腦玩家設定' };
+    }
+    const idx = Number(side);
+    const n = this.getPlayerCount();
+    if (!Number.isInteger(idx) || idx < 1 || idx >= n) {
+      return { ok: false, error: '無效的座位編號' };
+    }
+    const level = normalizeDifficulty(difficulty);
+
+    if (!this.transport || this.transport.role === 'local') {
+      this.localSeatBots[idx] = enabled ? { difficulty: level } : null;
+      this.renderAll();
+      return { ok: true };
+    }
+
+    // P2P host mode
+    if (enabled) {
+      const existing = this.seats[idx];
+      if (existing && !existing.isBot) {
+        return { ok: false, error: '此座位已有真人玩家入座' };
+      }
+      this.seats[idx] = createBotSeat(idx, level);
+    } else {
+      if (this.seats[idx] && !this.seats[idx].isBot) {
+        return { ok: false, error: '無法以移除電腦方式踢除真人玩家' };
+      }
+      this.seats[idx] = null;
+    }
+    this._syncLegacyPeerProfile();
+    this._broadcastRoster();
+    this.renderAll();
+    return { ok: true };
+  }
+
+  fillBots(difficulty = 'medium') {
+    if (this.transport?.role === 'guest') {
+      return { ok: false, error: '僅房主可加入電腦玩家' };
+    }
+    if (this.roomPhase !== 'lobby') {
+      return { ok: false, error: '請先返回房間大廳' };
+    }
+    const level = normalizeDifficulty(difficulty);
+    const n = this.getPlayerCount();
+    if (!this.transport || this.transport.role === 'local') {
+      for (let i = 1; i < n; i += 1) {
+        this.localSeatBots[i] = { difficulty: this.localSeatBots[i]?.difficulty || level };
+      }
+      this.renderAll();
+      return { ok: true };
+    }
+    for (let i = 1; i < n; i += 1) {
+      if (!this.seats[i]) {
+        this.seats[i] = createBotSeat(i, level);
+      }
+    }
+    this._syncLegacyPeerProfile();
+    this._broadcastRoster();
+    this.renderAll();
+    return { ok: true };
+  }
+
+  clearBots() {
+    if (this.transport?.role === 'guest') {
+      return { ok: false, error: '僅房主可移除電腦玩家' };
+    }
+    if (this.roomPhase !== 'lobby') {
+      return { ok: false, error: '請先返回房間大廳' };
+    }
+    const n = this.getPlayerCount();
+    if (!this.transport || this.transport.role === 'local') {
+      for (let i = 1; i < n; i += 1) {
+        this.localSeatBots[i] = null;
+      }
+      this.renderAll();
+      return { ok: true };
+    }
+    for (let i = 1; i < n; i += 1) {
+      if (this.seats[i]?.isBot) {
+        this.seats[i] = null;
+      }
+    }
+    this._syncLegacyPeerProfile();
+    this._broadcastRoster();
+    this.renderAll();
+    return { ok: true };
+  }
+
   getPlayerRoster() {
     const n = this.getPlayerCount();
     const localSide = this.getLocalSide();
@@ -164,21 +352,39 @@ export class GameSessionController {
     for (let side = 0; side < n; side += 1) {
       if (localSide === null) {
         const isHostSelf = side === 0;
-        const nickname = isHostSelf
-          ? (this.profile?.nickname || '我')
-          : (this.localPlayerNames[side] || DEFAULT_LOCAL_NAMES[side] || `夥伴 ${side + 1}`);
-        const avatar = isHostSelf
-          ? (this.profile?.avatar || '🦊')
-          : DEFAULT_LOCAL_AVATARS[side % DEFAULT_LOCAL_AVATARS.length];
-        roster.push({
-          side,
-          id: isHostSelf ? (this.profile?.id || 'LOCAL') : `LOCAL-${side + 1}`,
-          nickname,
-          avatar,
-          isSelf: isHostSelf,
-          isConnected: true,
-          ready: true,
-        });
+        const botCfg = !isHostSelf ? this.localSeatBots[side] : null;
+        if (botCfg) {
+          const bot = createBotSeat(side, botCfg.difficulty);
+          roster.push({
+            side,
+            id: bot.id,
+            nickname: bot.nickname,
+            avatar: bot.avatar,
+            isSelf: false,
+            isConnected: true,
+            ready: true,
+            isBot: true,
+            botDifficulty: bot.botDifficulty,
+          });
+        } else {
+          const nickname = isHostSelf
+            ? (this.profile?.nickname || '我')
+            : (this.localPlayerNames[side] || DEFAULT_LOCAL_NAMES[side] || `夥伴 ${side + 1}`);
+          const avatar = isHostSelf
+            ? (this.profile?.avatar || '🦊')
+            : DEFAULT_LOCAL_AVATARS[side % DEFAULT_LOCAL_AVATARS.length];
+          roster.push({
+            side,
+            id: isHostSelf ? (this.profile?.id || 'LOCAL') : `LOCAL-${side + 1}`,
+            nickname,
+            avatar,
+            isSelf: isHostSelf,
+            isConnected: true,
+            ready: true,
+            isBot: false,
+            botDifficulty: null,
+          });
+        }
       } else if (this.seats[side]) {
         const s = this.seats[side];
         roster.push({
@@ -186,9 +392,11 @@ export class GameSessionController {
           id: s.id,
           nickname: s.nickname,
           avatar: s.avatar,
-          isSelf: s.id === this.profile?.id,
+          isSelf: !s.isBot && s.id === this.profile?.id,
           isConnected: true,
-          ready: side === 0 ? true : Boolean(s.ready),
+          ready: side === 0 || s.isBot ? true : Boolean(s.ready),
+          isBot: Boolean(s.isBot),
+          botDifficulty: s.isBot ? (s.botDifficulty || 'medium') : null,
         });
       } else if (localSide === side) {
         roster.push({
@@ -199,6 +407,8 @@ export class GameSessionController {
           isSelf: true,
           isConnected: true,
           ready: side === 0,
+          isBot: false,
+          botDifficulty: null,
         });
       } else if (n === 2 && this.peerProfile && side !== localSide) {
         roster.push({
@@ -209,6 +419,8 @@ export class GameSessionController {
           isSelf: false,
           isConnected: true,
           ready: false,
+          isBot: false,
+          botDifficulty: null,
         });
       } else {
         roster.push({
@@ -219,6 +431,8 @@ export class GameSessionController {
           isSelf: false,
           isConnected: false,
           ready: false,
+          isBot: false,
+          botDifficulty: null,
         });
       }
     }
@@ -256,6 +470,7 @@ export class GameSessionController {
   }
 
   setTransport(transport) {
+    this._clearBotTimers();
     this._detachTransport();
     this.transport = transport;
     this.peerProfile = null;
@@ -346,17 +561,19 @@ export class GameSessionController {
     if (this.transport?.role === 'guest') {
       return { ok: false, error: '僅房主可變更房間設定' };
     }
+    this._clearBotTimers();
     this.roomOptions = { ...this.roomOptions, ...partialOptions };
     const seed = Math.floor(Math.random() * 2147483647);
     this._history = [];
     this._pendingProposal = null;
+    this._turnAnimBusy = false;
     this.roomView?.setTurnAnimationBusy?.(false);
     this.model.reset({ ...this.roomOptions, seed });
     this._initSeats();
 
-    // Reset all non-host ready flags when settings change in lobby
+    // Reset all non-host human ready flags when settings change in lobby (bots stay ready)
     for (let i = 1; i < this.seats.length; i += 1) {
-      if (this.seats[i]) this.seats[i].ready = false;
+      if (this.seats[i] && !this.seats[i].isBot) this.seats[i].ready = false;
     }
 
     if (this.transport?.role === 'host') {
@@ -435,12 +652,15 @@ export class GameSessionController {
       this.roomView?.notify?.(check.reason, 'warn');
       return { ok: false, error: check.reason };
     }
+    this._clearBotTimers();
+    this._botFailCount = 0;
     const mergedOptions = { ...this.roomOptions, ...extraOptions };
     this.roomOptions = mergedOptions;
     const seed = mergedOptions.seed ?? Math.floor(Math.random() * 2147483647);
     this._history = [];
     this._pendingProposal = null;
     this.settingsNotice = null;
+    this._turnAnimBusy = false;
     this.roomView?.setTurnAnimationBusy?.(false);
     this.model.reset({ ...mergedOptions, seed });
     this.roomPhase = 'playing';
@@ -455,6 +675,7 @@ export class GameSessionController {
       });
     }
     this.renderAll();
+    this._scheduleBotStep();
     return { ok: true };
   }
 
@@ -462,12 +683,14 @@ export class GameSessionController {
     if (this.transport?.role === 'guest') {
       return { ok: false, error: '僅房主可返回房間設定' };
     }
+    this._clearBotTimers();
     this.roomPhase = 'lobby';
     this._pendingProposal = null;
     this.settingsNotice = null;
+    this._turnAnimBusy = false;
     this.roomView?.setTurnAnimationBusy?.(false);
     for (let i = 1; i < this.seats.length; i += 1) {
-      if (this.seats[i]) this.seats[i].ready = false;
+      if (this.seats[i] && !this.seats[i].isBot) this.seats[i].ready = false;
     }
     if (this.transport?.role === 'host') {
       this._send(MESSAGE_TYPES.RETURN_LOBBY, {});
@@ -484,17 +707,24 @@ export class GameSessionController {
       this.roomView?.notify?.('對局尚未開始，請先在大廳準備並點擊開始遊戲', 'warn');
       return { ok: false, error: '對局尚未開始' };
     }
-    const localSide = this.getLocalSide();
-    if (localSide === -1) {
+    const netSide = this.getLocalSide();
+    const viewSide = this.getViewSide();
+    if (netSide === -1) {
       this.roomView?.notify?.('目前為觀戰模式，無法操作對局', 'warn');
       return { ok: false, error: '目前為觀戰模式' };
     }
-    if (localSide !== null && !this.model.canSideAct(localSide, action)) {
+    if (viewSide !== null && !this.model.canSideAct(viewSide, action)) {
       return { ok: false, error: '目前還沒輪到你行動' };
     }
+    if (viewSide === null && action.type !== 'nextRound') {
+      const actorSide = action.side ?? this.model.getState().turn;
+      if (this.isBotSide(actorSide)) {
+        return { ok: false, error: '目前為電腦行動回合' };
+      }
+    }
 
-    const enriched = localSide !== null && action.side === undefined
-      ? { ...action, side: localSide }
+    const enriched = viewSide !== null && action.side === undefined
+      ? { ...action, side: viewSide }
       : action;
 
     const beforeSnapshot = this.model.serialize();
@@ -506,11 +736,13 @@ export class GameSessionController {
 
     this._pushHistory(beforeSnapshot);
     this._pendingProposal = null;
+    this._botFailCount = 0;
 
-    if (localSide !== null) {
+    if (netSide !== null) {
       this._send(MESSAGE_TYPES.ACTION, enriched);
     }
     this.renderAll();
+    this._scheduleBotStep();
     return result;
   }
 
@@ -519,12 +751,30 @@ export class GameSessionController {
       this.roomView?.notify?.('目前沒有可悔棋的步數', 'warn');
       return { ok: false, error: '目前沒有可悔棋的步數' };
     }
-    if (!this.transport || this.transport.role === 'local') {
-      const prev = this._history.pop();
+    const instantUndo = !this.transport || this.transport.role === 'local'
+      || (this.transport.role === 'host' && this.hasAnyBot() && !this.hasRemoteHumanGuests());
+    if (instantUndo) {
+      this._clearBotTimers();
+      let prev = this._history.pop();
       this.model.deserialize(prev);
+      // When playing against bots, rewind past bot turns back to a human turn if available
+      if (this.hasAnyBot()) {
+        const isSimulPhase = (st) => st.phase === 'setup' || st.phase === 'pick' || st.phase === 'bet';
+        while (this._history.length > 0) {
+          const st = this.model.getState();
+          if (isSimulPhase(st) || !this.isBotSide(st.turn)) break;
+          prev = this._history.pop();
+          this.model.deserialize(prev);
+        }
+      }
       this._pendingProposal = null;
+      this._botFailCount = 0;
+      if (this.transport?.role === 'host') {
+        this._send(MESSAGE_TYPES.STATE_SYNC, this.model.serialize());
+      }
       this.roomView?.notify?.('已悔棋回上一步', 'info');
       this.renderAll();
+      this._scheduleBotStep();
       return { ok: true };
     }
     if (this._pendingProposal) {
@@ -543,8 +793,17 @@ export class GameSessionController {
     if (state.winner !== null && state.winner !== undefined) {
       return { ok: false, error: '對局已結束' };
     }
-    if (!this.transport || this.transport.role === 'local') {
-      return this.dispatchAction({ type: 'finish' });
+    if (!this.transport || this.transport.role === 'local'
+      || (this.transport.role === 'host' && this.hasAnyBot() && !this.hasRemoteHumanGuests())) {
+      this._clearBotTimers();
+      const res = this.model.applyAction({ type: 'finish' });
+      if (res.ok) {
+        if (this.transport?.role === 'host') {
+          this._send(MESSAGE_TYPES.STATE_SYNC, this.model.serialize());
+        }
+        this.renderAll();
+      }
+      return res;
     }
     if (this._pendingProposal) {
       this.roomView?.notify?.('已有等待對手回覆的請求', 'warn');
@@ -604,28 +863,37 @@ export class GameSessionController {
     if (state.winner !== null && state.winner !== undefined) {
       return { ok: false, error: '對局已結束' };
     }
-    const localSide = this.getLocalSide();
-    if (localSide === -1) return { ok: false, error: '觀戰者無法認輸' };
-    const resigningSide = localSide !== null ? localSide : (state.turn ?? 0);
+    const netSide = this.getLocalSide();
+    const viewSide = this.getViewSide();
+    if (netSide === -1) return { ok: false, error: '觀戰者無法認輸' };
+    let resigningSide = viewSide !== null ? viewSide : (state.turn ?? 0);
+    if (viewSide === null && this.isBotSide(resigningSide)) {
+      resigningSide = 0;
+    }
+    this._clearBotTimers();
     const res = this.model.resign(resigningSide);
     if (!res.ok) return res;
 
     this._pendingProposal = null;
-    if (localSide !== null) {
+    if (netSide !== null) {
       this._send(MESSAGE_TYPES.RESIGN, { side: resigningSide });
     }
     this.roomView?.notify?.('已認輸結束對局', 'info');
     this.renderAll();
+    this._scheduleBotStep();
     return { ok: true };
   }
 
   resetGame(options = {}) {
+    this._clearBotTimers();
+    this._botFailCount = 0;
     const merged = { ...this.roomOptions, ...options };
     this.roomOptions = merged;
     const seed = merged.seed ?? Math.floor(Math.random() * 2147483647);
     const nextOptions = { ...merged, seed };
     this._history = [];
     this._pendingProposal = null;
+    this._turnAnimBusy = false;
     this.roomView?.setTurnAnimationBusy?.(false);
     this.model.reset(nextOptions);
     this._initSeats();
@@ -636,6 +904,7 @@ export class GameSessionController {
       }
     }
     this.renderAll();
+    this._scheduleBotStep();
   }
 
   sendChat(text) {
@@ -896,8 +1165,10 @@ export class GameSessionController {
         if (res.ok) {
           this._pushHistory(beforeSnapshot);
           this._pendingProposal = null;
+          this._botFailCount = 0;
           this._relayRaw(raw, fromPeerId);
           this.renderAll();
+          this._scheduleBotStep();
         } else if (this.transport?.role === 'host') {
           const syncRaw = createMessage(MESSAGE_TYPES.STATE_SYNC, this.model.serialize(), this.profile.id);
           if (fromPeerId && typeof this.transport.sendTo === 'function') {
@@ -917,6 +1188,7 @@ export class GameSessionController {
           this._relayRaw(raw, fromPeerId);
           this.roomView?.notify?.(`${this.getPlayerName(side)} 已認輸！`, 'ok');
           this.renderAll();
+          this._scheduleBotStep();
         }
         break;
       }
@@ -983,20 +1255,31 @@ export class GameSessionController {
   }
 
   renderRoom() {
-    const localSide = this.getLocalSide();
-    const state = this.model.getPublicStateFor(localSide);
+    const netSide = this.getLocalSide();
+    const viewSide = this.getViewSide();
+    const state = this.model.getPublicStateFor(viewSide);
     const players = this.getPlayerRoster();
     const startCheck = this.canStartMatch();
-    const myReady = localSide !== null && localSide > 0 ? Boolean(this.seats[localSide]?.ready) : true;
+    const myReady = netSide !== null && netSide > 0 ? Boolean(this.seats[netSide]?.ready) : true;
     const openSeatsCount = this.seats.filter((s) => s === null).length;
 
     this.roomView?.renderState?.({
       state,
-      localSide,
+      localSide: viewSide,
+      netSide,
       profile: this.profile,
       peerProfile: this.peerProfile,
       players,
-      seats: this.seats.map((s) => (s ? { id: s.id, nickname: s.nickname, avatar: s.avatar, ready: Boolean(s.ready) } : null)),
+      seats: this.seats.map((s) => (s
+        ? {
+          id: s.id,
+          nickname: s.nickname,
+          avatar: s.avatar,
+          ready: Boolean(s.ready),
+          isBot: Boolean(s.isBot),
+          botDifficulty: s.botDifficulty || null,
+        }
+        : null)),
       spectators: this.spectators.map((sp) => ({ id: sp.id, nickname: sp.nickname, avatar: sp.avatar })),
       roomPhase: this.roomPhase,
       roomOptions: { ...this.roomOptions },
@@ -1005,6 +1288,7 @@ export class GameSessionController {
       startBlockReason: startCheck.reason,
       myReady,
       openSeatsCount,
+      hasBots: this.hasAnyBot(),
       preferredJoinRole: this._preferredJoinRole,
       settingsNotice: this.settingsNotice,
       transportMode: this.transport?.mode || 'local',
@@ -1016,25 +1300,277 @@ export class GameSessionController {
   }
 
   renderAll() {
-    const localSide = this.getLocalSide();
-    const publicState = this.model.getPublicStateFor(localSide);
+    const viewSide = this.getViewSide();
+    const publicState = this.model.getPublicStateFor(viewSide);
     const players = this.getPlayerRoster();
     this.gameView?.render(publicState, {
-      localSide,
+      localSide: viewSide,
       players,
       spectators: this.spectators.map((sp) => ({ id: sp.id, nickname: sp.nickname, avatar: sp.avatar })),
       getPlayerName: (side) => players[side]?.nickname || `座位 ${side + 1}`,
       motionMode: this.motionMode,
       roomPhase: this.roomPhase,
       dispatch: (action) => this.dispatchAction(action),
-      getLegalMoves: (from) => this.model.getLegalMoves(from, localSide),
+      getLegalMoves: (from) => this.model.getLegalMoves(from, viewSide),
       requestFinishScore: () => this.requestFinishScore(),
-      onAnimationStateChange: (busy) => this.roomView?.setTurnAnimationBusy?.(Boolean(busy)),
+      onAnimationStateChange: (busy) => {
+        const nextBusy = Boolean(busy);
+        this._turnAnimBusy = nextBusy;
+        this.roomView?.setTurnAnimationBusy?.(nextBusy);
+        if (!nextBusy) this._scheduleBotStep();
+      },
     });
     this.renderRoom();
   }
 
+  // ---------------- Bot AI Orchestration ----------------
+
+  _canRunBotsHere() {
+    if (this._destroyed) return false;
+    if (this.roomPhase !== 'playing') return false;
+    if (this.transport && this.transport.role === 'guest') return false;
+    if (!this.hasAnyBot()) return false;
+    return true;
+  }
+
+  _clearBotTimers() {
+    this._botRunToken += 1;
+    for (const id of this._botTimers) {
+      clearTimeout(id);
+    }
+    this._botTimers.clear();
+  }
+
+  _scheduleTimer(fn, delayMs) {
+    const id = setTimeout(() => {
+      this._botTimers.delete(id);
+      fn();
+    }, Math.max(0, delayMs));
+    this._botTimers.add(id);
+    return id;
+  }
+
+  _scheduleBotStep() {
+    this._clearBotTimers();
+    if (!this._canRunBotsHere()) return;
+    if (this._turnAnimBusy) return;
+    if (this._botFailCount >= 3) return;
+
+    const state = this.model.getState();
+    if (state.winner !== null && state.winner !== undefined) return;
+
+    const gameId = this.model.gameId || this.gameMeta?.id || '';
+    const token = this._botRunToken;
+    const n = this.getPlayerCount();
+    const hasHuman = this.hasActiveHumanPlayer();
+
+    // Special case 1: Heart Attack reaction slap race — each un-slapped active bot gets its own reaction timer
+    if (gameId === 'heart-attack' && state.slapActive && state.centerPile?.length > 0) {
+      const pileSeq = state.pileSeq;
+      for (let side = 0; side < n; side += 1) {
+        if (!this.isBotSide(side)) continue;
+        if (!this.model.canSideAct(side, { type: 'slap', side })) continue;
+        const difficulty = this.getBotDifficulty(side);
+        // Easy bot occasionally hesitates/misses when flip is not locked
+        if (difficulty === 'easy' && !state.flipLocked && Math.random() < 0.12) continue;
+        const delay = this._botDelayMs !== null
+          ? this._botDelayMs
+          : computeBotDelayMs({ gameId, state, action: { type: 'slap', side }, difficulty });
+        this._scheduleTimer(() => {
+          if (this._destroyed || this.roomPhase !== 'playing') return;
+          const live = this.model.getState();
+          if (live.winner !== null || live.pileSeq !== pileSeq || !live.slapActive) return;
+          if (!this.model.canSideAct(side, { type: 'slap', side })) return;
+          this._dispatchBotAction(side, { type: 'slap', side, pileSeq });
+        }, delay);
+      }
+      // If flip isn't locked and turn is a bot, also allow turn bot to flip after a longer timeout if nobody slapped
+      if (!state.flipLocked && this.isBotSide(state.turn) && this.model.canSideAct(state.turn, { type: 'flip', side: state.turn })) {
+        const turnSide = state.turn;
+        const flipDelay = this._botDelayMs !== null ? this._botDelayMs + 5 : 1750;
+        this._scheduleTimer(() => {
+          if (this._destroyed || this.roomPhase !== 'playing') return;
+          const live = this.model.getState();
+          if (live.winner !== null || live.pileSeq !== pileSeq || live.flipLocked) return;
+          if (live.turn === turnSide && this.model.canSideAct(turnSide, { type: 'flip', side: turnSide })) {
+            this._dispatchBotAction(turnSide, { type: 'flip', side: turnSide });
+          }
+        }, flipDelay);
+      }
+      return;
+    }
+
+    // Special case 2: Last Card off-turn actions (callLast / catchLast / jumpIn)
+    if (gameId === 'last-card') {
+      const offTurnBot = this._findLastCardOffTurnBot(state, n);
+      if (offTurnBot) {
+        const delay = this._botDelayMs !== null
+          ? this._botDelayMs
+          : computeBotDelayMs({ gameId, state, action: offTurnBot.action, difficulty: offTurnBot.difficulty });
+        this._scheduleTimer(() => {
+          if (token !== this._botRunToken || this._destroyed) return;
+          this._dispatchBotAction(offTurnBot.side, offTurnBot.action);
+        }, delay);
+        // If it's a jump-in while a human has the turn, don't block normal flow; if it's a bot's turn too, fall through would cancel, so return here and let re-schedule happen
+        if (offTurnBot.action.type !== 'jumpIn') return;
+      }
+    }
+
+    // General actionable bot detection (pendingTrade, simultaneous phases, sequential turn, round-end)
+    const botSide = this._findNextActionableBotSide(gameId, state, n, hasHuman);
+    if (botSide === null) return;
+
+    const difficulty = this.getBotDifficulty(botSide);
+    Promise.resolve()
+      .then(() => {
+        if (this._botActionResolver) {
+          return this._botActionResolver({
+            gameId,
+            model: this.model,
+            state: this.model.getPublicStateFor(botSide),
+            side: botSide,
+            difficulty,
+            hasActiveHuman: hasHuman,
+          });
+        }
+        return resolveBotAction({
+          gameId,
+          model: this.model,
+          side: botSide,
+          difficulty,
+          hasActiveHuman: hasHuman,
+        });
+      })
+      .then((action) => {
+        if (!action || token !== this._botRunToken || this._destroyed || this._turnAnimBusy) return;
+        const delay = this._botDelayMs !== null
+          ? this._botDelayMs
+          : computeBotDelayMs({ gameId, state: this.model.getState(), action, difficulty });
+        this._scheduleTimer(() => {
+          if (token !== this._botRunToken || this._destroyed || this._turnAnimBusy) return;
+          this._dispatchBotAction(botSide, action);
+        }, delay);
+      })
+      .catch(() => {
+        this._botFailCount += 1;
+      });
+  }
+
+  _findLastCardOffTurnBot(state, n) {
+    // 1. Bot vulnerable to LAST penalty -> call LAST (Easy might occasionally forget)
+    for (let side = 0; side < n; side += 1) {
+      if (!this.isBotSide(side)) continue;
+      if (state.lastVulnerable?.[side]) {
+        const diff = this.getBotDifficulty(side);
+        if (diff === 'easy' && Math.random() < 0.3) continue;
+        return { side, difficulty: diff, action: { type: 'callLast', side } };
+      }
+    }
+    // 2. Opponent vulnerable -> Medium/Hard bot catches them
+    for (let target = 0; target < n; target += 1) {
+      if (!state.lastVulnerable?.[target]) continue;
+      for (let side = 0; side < n; side += 1) {
+        if (side === target || !this.isBotSide(side)) continue;
+        const diff = this.getBotDifficulty(side);
+        if (diff === 'easy') continue;
+        if (this.model.canSideAct(side, { type: 'catchLast', targetSide: target })) {
+          return { side, difficulty: diff, action: { type: 'catchLast', targetSide: target } };
+        }
+      }
+    }
+    // 3. Jump-in when enabled and card matches exact color + value
+    if (state.options?.allowJumpIn && state.phase === 'play' && state.topCard) {
+      for (let side = 0; side < n; side += 1) {
+        if (side === state.turn || !this.isBotSide(side)) continue;
+        const diff = this.getBotDifficulty(side);
+        if (diff === 'easy') continue;
+        const pub = this.model.getPublicStateFor(side);
+        const hand = pub.hands?.[side] || [];
+        const match = hand.find((c) => !c.hidden && this.model.canSideAct(side, { type: 'jumpIn', side, cardId: c.id }));
+        if (match) {
+          return { side, difficulty: diff, action: { type: 'jumpIn', side, cardId: match.id } };
+        }
+      }
+    }
+    return null;
+  }
+
+  _findNextActionableBotSide(gameId, state, n, hasHuman) {
+    // Round-end / reveal screens: let human click "下一回合" at their own pace unless no active humans remain
+    if (state.phase === 'reveal' || state.phase === 'round_end') {
+      if (hasHuman) return null;
+      for (let side = 0; side < n; side += 1) {
+        if (this.isBotSide(side) && this.model.canSideAct(side, { type: 'nextRound' })) {
+          return side;
+        }
+      }
+      return null;
+    }
+
+    // Taiwan Monopoly pending trade response (off-turn)
+    if (gameId === 'taiwan-monopoly' && state.pendingTrade) {
+      const toSide = state.pendingTrade.toSide;
+      if (this.isBotSide(toSide) && this.model.canSideAct(toSide, { type: 'respondTrade', side: toSide })) {
+        return toSide;
+      }
+      return null;
+    }
+
+    // Simultaneous phases (setup, pick, bet)
+    if (state.phase === 'setup' || state.phase === 'pick' || state.phase === 'bet') {
+      for (let side = 0; side < n; side += 1) {
+        if (!this.isBotSide(side)) continue;
+        if (state.phase === 'setup' && !state.ready?.[side]) return side;
+        if (state.phase === 'pick' && this.model.canSideAct(side, { type: 'pickCard', side })) return side;
+        if (state.phase === 'bet' && this.model.canSideAct(side)) return side;
+      }
+      return null;
+    }
+
+    // Standard sequential turn
+    if (Number.isInteger(state.turn) && this.isBotSide(state.turn)) {
+      if (gameId === 'heart-attack') {
+        if (!state.flipLocked && this.model.canSideAct(state.turn, { type: 'flip', side: state.turn })) {
+          return state.turn;
+        }
+        return null;
+      }
+      if (this.model.canSideAct(state.turn)) {
+        return state.turn;
+      }
+    }
+    return null;
+  }
+
+  _dispatchBotAction(botSide, action) {
+    if (!this._canRunBotsHere()) return { ok: false, error: 'bot inactive' };
+    if (!this.isBotSide(botSide)) return { ok: false, error: 'not a bot seat' };
+    const st = this.model.getState();
+    if (st.winner !== null && st.winner !== undefined) return { ok: false, error: 'ended' };
+
+    const enriched = action.side === undefined ? { ...action, side: botSide } : action;
+    const beforeSnapshot = this.model.serialize();
+    const result = this.model.applyAction(enriched);
+    if (!result.ok) {
+      this._botFailCount += 1;
+      return result;
+    }
+
+    this._botFailCount = 0;
+    this._pushHistory(beforeSnapshot);
+    this._pendingProposal = null;
+
+    if (this.transport && this.transport.role === 'host') {
+      this._send(MESSAGE_TYPES.ACTION, enriched);
+    }
+    this.renderAll();
+    this._scheduleBotStep();
+    return result;
+  }
+
   destroy() {
+    this._destroyed = true;
+    this._clearBotTimers();
     this._detachTransport();
     this.transport?.disconnect?.();
     this.gameView?.destroy?.();
