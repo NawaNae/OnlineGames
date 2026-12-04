@@ -224,6 +224,12 @@ export class TaiwanMonopolyView {
     this._activeCue = null;
     this._cueTimer = null;
     this._cueRevealTimer = null;
+    this._reportedAnimBusy = false;
+    this._renderedToastKey = '';
+    this._renderedModalHtml = '';
+    this._renderedStockBarHtml = '';
+    this._renderedCgSeq = null;
+    this._renderedCgPhase = null;
 
     this._onClick = (ev) => this._handleClick(ev);
     this._onInput = (ev) => this._handleInput(ev);
@@ -323,10 +329,24 @@ export class TaiwanMonopolyView {
     if (typeof setTimeout === 'function' && typeof window !== 'undefined') {
       this._toastTimer = setTimeout(() => {
         this._activeToast = null;
+        this._renderedToastKey = 'hidden';
         const el = this.mount?.querySelector?.('.tm-broadcast-toast');
         if (el) el.classList.add('is-hidden');
       }, 2500);
     }
+  }
+
+  _isAnimationBusy() {
+    const hasActiveWindow = typeof window !== 'undefined' && typeof setTimeout === 'function';
+    const hasTimedCue = hasActiveWindow && (Boolean(this._activeCue) || this._cueQueue.length > 0);
+    return Boolean(this.isRollingAnim || this._walkAnim || hasTimedCue);
+  }
+
+  _syncAnimationBusy() {
+    const nextBusy = this._isAnimationBusy();
+    if (nextBusy === this._reportedAnimBusy) return;
+    this._reportedAnimBusy = nextBusy;
+    this.lastCtx?.onAnimationStateChange?.(nextBusy);
   }
 
   _clearRollAnim() {
@@ -354,15 +374,14 @@ export class TaiwanMonopolyView {
     this._activeCue = null;
   }
 
-  _clearWalkAnim(notifyEnd = false) {
+  _clearWalkAnim(syncBusy = false) {
     if (this._walkTimer) {
       clearTimeout(this._walkTimer);
       this._walkTimer = null;
     }
-    const wasActive = Boolean(this._walkAnim);
     this._walkAnim = null;
-    if (notifyEnd && wasActive && !this.isRollingAnim) {
-      this.lastCtx?.onAnimationStateChange?.(false);
+    if (syncBusy) {
+      this._syncAnimationBusy();
     }
   }
 
@@ -430,6 +449,7 @@ export class TaiwanMonopolyView {
       }
     }
 
+    this._syncAnimationBusy();
     if (shouldRender) this._renderNow();
   }
 
@@ -456,6 +476,7 @@ export class TaiwanMonopolyView {
       }, revealMs);
     }
     this._renderNow();
+    this._syncAnimationBusy();
   }
 
   _dismissActiveCue(allowRevealFirst = false) {
@@ -477,6 +498,7 @@ export class TaiwanMonopolyView {
       this._pumpCueQueue(false);
     }
     this._renderNow();
+    this._syncAnimationBusy();
   }
 
   _startMoveAnimation(move) {
@@ -492,6 +514,7 @@ export class TaiwanMonopolyView {
     this._walkAnim = {
       phase: 'reveal',
       side: move.side,
+      prevPos: move.fromPos,
       currentPos: move.fromPos,
       path,
       visited: [move.fromPos],
@@ -502,7 +525,7 @@ export class TaiwanMonopolyView {
       passedStartBanner: false,
       finalPos: move.finalPos,
     };
-    this.lastCtx?.onAnimationStateChange?.(true);
+    this._syncAnimationBusy();
     playTactileTone('dice', move.baseDice || 3);
 
     const stepForward = () => {
@@ -510,6 +533,7 @@ export class TaiwanMonopolyView {
       const anim = this._walkAnim;
       if (anim.stepIdx < anim.path.length) {
         const nextTileId = anim.path[anim.stepIdx];
+        anim.prevPos = anim.currentPos;
         anim.phase = 'walking';
         anim.currentPos = nextTileId;
         anim.stepIdx += 1;
@@ -520,22 +544,119 @@ export class TaiwanMonopolyView {
         } else {
           playTactileTone('step', anim.stepIdx);
         }
-        this._renderNow();
+        this._updateWalkStepDom();
         this._walkTimer = setTimeout(stepForward, 105);
       } else {
+        anim.prevPos = anim.currentPos;
         anim.phase = 'landed';
         anim.currentPos = anim.finalPos;
         playTactileTone('land', anim.totalSteps);
-        this._renderNow();
+        this._updateWalkStepDom();
         this._walkTimer = setTimeout(() => {
-          this._clearWalkAnim(true);
+          this._clearWalkAnim(false);
           this._pumpCueQueue(false);
           this._renderNow();
+          this._syncAnimationBusy();
         }, 170);
       }
     };
 
     this._walkTimer = setTimeout(stepForward, 170);
+  }
+
+  _updateWalkStepDom() {
+    if (!this.mount || !this.lastState || !this._walkAnim) return;
+    if (typeof document === 'undefined' || typeof this.mount.querySelector !== 'function') {
+      this._renderNow();
+      return;
+    }
+    const shell = this.mount.querySelector('.tm-shell');
+    const walkStage = shell?.querySelector?.('.tm-stage-panel.is-walking-stage');
+    if (!shell || !walkStage) {
+      this._renderNow();
+      return;
+    }
+
+    const state = this.lastState;
+    const anim = this._walkAnim;
+    const activePlayer = state.players[state.turn] || state.players[0];
+    const walker = state.players[anim.side] || activePlayer;
+    const activeDisplayPos = this._getDisplayPos(activePlayer);
+    const curTile = state.tiles[anim.currentPos] || state.tiles[0];
+    const startBonus = state.startPassBonus ?? TM_START_PASS_BONUS;
+
+    // 1. Surgically update tile highlight classes and tokens (zero full-board rebuild)
+    const dirtyTokenTiles = new Set([anim.prevPos, anim.currentPos]);
+    const tileEls = shell.querySelectorAll('.tm-tile[data-tile-id]');
+    for (const el of tileEls) {
+      const tid = Number(el.dataset.tileId);
+      el.classList.toggle('active-tile', activeDisplayPos === tid && !activePlayer.bankrupt);
+      el.classList.toggle('is-walk-step', anim.phase === 'walking' && anim.currentPos === tid);
+      el.classList.toggle('is-landed-pulse', anim.phase === 'landed' && anim.currentPos === tid);
+      el.classList.toggle('is-walk-trail', anim.currentPos !== tid && anim.visited.includes(tid));
+
+      if (dirtyTokenTiles.has(tid)) {
+        const here = state.players.filter((p) => !p.bankrupt && this._getDisplayPos(p) === tid);
+        el.classList.toggle('has-tokens', here.length > 0);
+        el.classList.toggle('many-tokens', here.length >= 3);
+        const existingTokens = el.querySelector('.tm-tile-tokens');
+        if (here.length === 0) {
+          existingTokens?.remove?.();
+        } else {
+          const dotsHtml = here.map((p) => {
+            const isHopping = anim.side === p.side && (anim.phase === 'walking' || anim.phase === 'landed');
+            return `<span class="tm-p-dot ${p.side === state.turn ? 'is-turn' : ''} ${isHopping ? 'is-hopping' : ''}" style="background:${p.color};" title="${esc(this._nameOf(p.side))}">${p.side + 1}</span>`;
+          }).join('');
+          if (existingTokens) {
+            existingTokens.innerHTML = dotsHtml;
+          } else {
+            el.insertAdjacentHTML('beforeend', `<div class="tm-tile-tokens">${dotsHtml}</div>`);
+          }
+        }
+      }
+
+      if (tid === 0 && anim.passedStartBanner && startBonus > 0 && !el.querySelector('.tm-pass-start-pop')) {
+        el.insertAdjacentHTML('beforeend', `<span class="tm-pass-start-pop">+${fmtNum(startBonus)}萬</span>`);
+      }
+    }
+
+    // 2. Surgically glide map SVG pins in place
+    const alive = state.players.filter((p) => !p.bankrupt);
+    for (const p of alive) {
+      const dispPos = this._getDisplayPos(p);
+      if (!dirtyTokenTiles.has(dispPos) && p.side !== anim.side) continue;
+      const pinEl = shell.querySelector(`.tm-map-player-pin[data-tm-map-player="${p.side}"]`);
+      const t = state.tiles[dispPos];
+      if (!pinEl || !t || !t.xy) continue;
+      const sameTile = alive.filter((other) => this._getDisplayPos(other) === dispPos);
+      const idxOnTile = sameTile.findIndex((other) => other.side === p.side);
+      const baseOff = t.owner !== null && t.owner !== undefined ? [-6.5, -6.5] : [0, 0];
+      const spreadX = sameTile.length > 1 ? (idxOnTile - (sameTile.length - 1) / 2) * 8 : 0;
+      const x = t.xy[0] + baseOff[0] + spreadX;
+      const y = t.xy[1] + baseOff[1];
+      pinEl.setAttribute('transform', `translate(${x}, ${y})`);
+    }
+
+    // 3. Surgically update walking stage status & GPU-composited progress bar
+    const chipEl = walkStage.querySelector('.tm-dice-reveal-chip');
+    if (chipEl) chipEl.classList.remove('is-pop');
+    const statusEl = walkStage.querySelector('.tm-walk-status');
+    if (statusEl) {
+      statusEl.textContent = anim.phase === 'walking'
+        ? `🚶 前進中 ${anim.stepIdx} / ${anim.totalSteps} 步 → ${curTile.name}`
+        : `📍 抵達「${curTile.name}」！`;
+    }
+    const barFill = walkStage.querySelector('.tm-walk-bar span');
+    if (barFill) {
+      const ratio = Math.max(0, Math.min(1, anim.stepIdx / Math.max(1, anim.totalSteps)));
+      barFill.style.transform = `scaleX(${ratio})`;
+      barFill.style.background = walker.color;
+    }
+    const bonusTag = walkStage.querySelector('.tm-walk-bonus-tag');
+    if (bonusTag && anim.passedStartBanner && startBonus > 0) {
+      bonusTag.textContent = `💰 經過台北車站！政府普發 +${fmtNum(startBonus)} 萬`;
+      bonusTag.classList.add('is-shown');
+    }
   }
 
   _getDisplayPos(player) {
@@ -556,7 +677,8 @@ export class TaiwanMonopolyView {
     } else if (moveSeq < prevMoveSeq) {
       // Game was reset / replayed or rolled back via undo — clear stale animations & sync sequence
       this._clearRollAnim();
-      this._clearWalkAnim(true);
+      this._clearWalkAnim(false);
+      this._clearCueAnim();
       this._seenMoveSeq = moveSeq;
     } else if (moveSeq > prevMoveSeq) {
       this._seenMoveSeq = moveSeq;
@@ -564,15 +686,35 @@ export class TaiwanMonopolyView {
       if (allowAnim && state.lastMove && state.lastMove.kind === 'roll' && state.lastMove.steps > 0) {
         this._startMoveAnimation(state.lastMove);
       } else {
-        this._clearWalkAnim(true);
+        this._clearWalkAnim(false);
       }
     } else if (state.phase === 'pre_roll' && this._walkAnim && state.turn !== this._walkAnim.side) {
-      this._clearWalkAnim(true);
+      this._clearWalkAnim(false);
     }
 
     this._syncBroadcastToast(state);
     this._syncEventCues(state);
     this._renderNow();
+    this._syncAnimationBusy();
+  }
+
+  _renderStockBarInnerHtml(state) {
+    const taiexUp = state.taiexPct >= 0;
+    const taiexArrow = state.taiexPct > 0 ? '▲' : (state.taiexPct < 0 ? '▼' : '▬');
+    return `
+      <div class="tm-stock-bar-left">
+        <div class="tm-taiex-label tm-num">
+          <span>台股 ${fmtNum(state.taiex)}</span>
+          <span class="${taiexUp ? 'tm-up' : 'tm-down'}">${taiexArrow}${fmtPct(state.taiexPct)}</span>
+        </div>
+        ${state.etfs.map((e, idx) => {
+          const up = e.pct >= 0;
+          return `<span class="tm-etf-chip ${up ? 'up' : 'down'} ${idx >= 2 ? 'hide-sm' : ''} tm-num">${esc(e.code)} ${fmtPct(e.pct)}</span>`;
+        }).join('')}
+        <span class="tm-expand-pill">展開看盤 ▾</span>
+      </div>
+      <div class="tm-round-meta tm-num">${state.maxRounds === 0 ? `第 ${state.round} 回合（無限破產戰）` : `第 ${state.round} / ${state.maxRounds} 回合`} ｜ 房價 ${state.housingMult.toFixed(2)}×${(state.startPassBonus ?? TM_START_PASS_BONUS) > 0 ? ` ｜ 繞圈 +${fmtNum(state.startPassBonus ?? TM_START_PASS_BONUS)}萬` : ''}${state.roundIncome > 0 ? ` ｜ 每輪 +${fmtNum(state.roundIncome)}萬` : ''}</div>
+    `;
   }
 
   _renderNow() {
@@ -586,13 +728,11 @@ export class TaiwanMonopolyView {
     const activePlayer = state.players[state.turn] || state.players[0];
     const canAct = this._canActLocally(state, ctx);
 
-    const taiexUp = state.taiexPct >= 0;
-    const taiexArrow = state.taiexPct > 0 ? '▲' : (state.taiexPct < 0 ? '▼' : '▬');
-
     // Broadcast Toast HTML (hide during temple gacha drawing phase so grade is never spoiled early)
     const isGachaDrawing = this._activeCue?.revealPhase === 'drawing';
     const toast = isGachaDrawing ? null : this._activeToast;
     const toastPlayer = toast && Number.isInteger(toast.side) ? state.players[toast.side] : null;
+    const toastKey = toast ? `${toast.seq}|${toast.text}` : '';
     const toastHtml = toast
       ? `<div class="tm-broadcast-toast tone-${esc(toast.tone || 'info')}" role="status" aria-live="polite">
           ${toastPlayer ? `<span class="tm-toast-dot" style="background:${toastPlayer.color};">${toastPlayer.side + 1}</span>` : '<span class="tm-toast-dot is-sys">🌐</span>'}
@@ -601,38 +741,92 @@ export class TaiwanMonopolyView {
         </div>`
       : '';
 
+    const stockBarInnerHtml = this._renderStockBarInnerHtml(state);
+    const boardGridInnerHtml = `
+      ${this._renderTilesHtml(state, activePlayer)}
+      <div class="tm-board-center">
+        ${this._renderMapPanelHtml(state, activePlayer)}
+        ${this._renderStagePanelHtml(state, ctx, activePlayer, myPlayer, canAct)}
+      </div>
+    `;
+    const sidebarInnerHtml = this._renderSidebarHtml(state, ctx, myPlayer, isSpectator, canAct);
+    const modalHtml = this._renderModalHtml(state, ctx, myPlayer, isSpectator, canAct);
+
+    const existingShell = (typeof document !== 'undefined' && typeof this.mount.querySelector === 'function')
+      ? this.mount.querySelector('.tm-shell')
+      : null;
+
+    if (existingShell) {
+      existingShell.dataset.mobileTab = this.mobileTab;
+
+      const stockBar = existingShell.querySelector('.tm-stock-bar');
+      if (stockBar && stockBarInnerHtml !== this._renderedStockBarHtml) {
+        stockBar.innerHTML = stockBarInnerHtml;
+        this._renderedStockBarHtml = stockBarInnerHtml;
+      }
+
+      const toastSlot = existingShell.querySelector('.tm-slot-toast');
+      if (toastSlot) {
+        if (toastKey) {
+          if (toastKey !== this._renderedToastKey) {
+            toastSlot.innerHTML = toastHtml;
+            this._renderedToastKey = toastKey;
+          }
+        } else if (this._renderedToastKey !== '' && this._renderedToastKey !== 'hidden') {
+          toastSlot.innerHTML = '';
+          this._renderedToastKey = '';
+        }
+      }
+
+      const boardWrap = existingShell.querySelector('.tm-board-wrap');
+      if (boardWrap) {
+        boardWrap.classList.toggle('show-map', this.mobileTab === 'map');
+      }
+      const boardGrid = existingShell.querySelector('.tm-board-grid');
+      if (boardGrid) {
+        boardGrid.innerHTML = boardGridInnerHtml;
+      }
+      const sidebar = existingShell.querySelector('.tm-sidebar');
+      if (sidebar) {
+        sidebar.innerHTML = sidebarInnerHtml;
+      }
+
+      const navBtns = existingShell.querySelectorAll?.('.tm-mobile-nav button[data-tm-tab]') || [];
+      for (const btn of navBtns) {
+        btn.classList.toggle('active', btn.dataset.tmTab === this.mobileTab);
+      }
+
+      const modalSlot = existingShell.querySelector('.tm-slot-modal');
+      if (modalSlot && modalHtml !== this._renderedModalHtml) {
+        modalSlot.innerHTML = modalHtml;
+        this._renderedModalHtml = modalHtml;
+      }
+
+      const cgSlot = existingShell.querySelector('.tm-slot-cg');
+      if (cgSlot) {
+        this._syncCgDom(state, cgSlot);
+      }
+      return;
+    }
+
+    const cgHtml = this._renderCgOverlayHtml(state);
     this.mount.innerHTML = `
       <div class="tm-shell" data-mobile-tab="${esc(this.mobileTab)}">
         <div class="tm-stock-bar" role="button" tabindex="0" data-tm-open="stock" aria-label="展開台股看盤與下單">
-          <div class="tm-stock-bar-left">
-            <div class="tm-taiex-label tm-num">
-              <span>台股 ${fmtNum(state.taiex)}</span>
-              <span class="${taiexUp ? 'tm-up' : 'tm-down'}">${taiexArrow}${fmtPct(state.taiexPct)}</span>
-            </div>
-            ${state.etfs.map((e, idx) => {
-              const up = e.pct >= 0;
-              return `<span class="tm-etf-chip ${up ? 'up' : 'down'} ${idx >= 2 ? 'hide-sm' : ''} tm-num">${esc(e.code)} ${fmtPct(e.pct)}</span>`;
-            }).join('')}
-            <span class="tm-expand-pill">展開看盤 ▾</span>
-          </div>
-          <div class="tm-round-meta tm-num">${state.maxRounds === 0 ? `第 ${state.round} 回合（無限破產戰）` : `第 ${state.round} / ${state.maxRounds} 回合`} ｜ 房價 ${state.housingMult.toFixed(2)}×${(state.startPassBonus ?? TM_START_PASS_BONUS) > 0 ? ` ｜ 繞圈 +${fmtNum(state.startPassBonus ?? TM_START_PASS_BONUS)}萬` : ''}${state.roundIncome > 0 ? ` ｜ 每輪 +${fmtNum(state.roundIncome)}萬` : ''}</div>
+          ${stockBarInnerHtml}
         </div>
 
-        ${toastHtml}
+        <div class="tm-slot-toast">${toastHtml}</div>
 
         <div class="tm-main-grid">
           <div class="tm-board-wrap ${this.mobileTab === 'map' ? 'show-map' : ''}">
             <div class="tm-board-grid">
-              ${this._renderTilesHtml(state, activePlayer)}
-              <div class="tm-board-center">
-                ${this._renderMapPanelHtml(state, activePlayer)}
-                ${this._renderStagePanelHtml(state, ctx, activePlayer, myPlayer, canAct)}
-              </div>
+              ${boardGridInnerHtml}
             </div>
           </div>
 
           <aside class="tm-sidebar">
-            ${this._renderSidebarHtml(state, ctx, myPlayer, isSpectator, canAct)}
+            ${sidebarInnerHtml}
           </aside>
         </div>
 
@@ -643,15 +837,18 @@ export class TaiwanMonopolyView {
           <button type="button" data-tm-open="trade">玩家交易</button>
         </nav>
 
-        ${this._renderModalHtml(state, ctx, myPlayer, isSpectator, canAct)}
-        ${this._renderCgOverlayHtml(state)}
+        <div class="tm-slot-modal">${modalHtml}</div>
+        <div class="tm-slot-cg">${cgHtml}</div>
       </div>
     `;
+    this._renderedStockBarHtml = stockBarInnerHtml;
+    this._renderedToastKey = toastKey;
+    this._renderedModalHtml = modalHtml;
+    this._renderedCgSeq = this._activeCue ? this._activeCue.seq : null;
+    this._renderedCgPhase = this._activeCue ? this._activeCue.revealPhase : null;
   }
 
-  _renderCgOverlayHtml(state) {
-    const cue = this._activeCue;
-    if (!cue) return '';
+  _buildCgOverlayParts(state, cue) {
     const meta = getCgSceneMeta(cue.kind);
     const isDrawing = cue.revealPhase === 'drawing';
     const isRevealed = Boolean(cue.justRevealed);
@@ -670,36 +867,95 @@ export class TaiwanMonopolyView {
     const subText = isDrawing ? '竹籤晃動，靈籤即將躍出揭曉等級！' : cue.subtitle;
     const footText = isDrawing ? '點擊立即開籤' : `點擊任意處跳過${queueHint}`;
 
+    const overlayClass = `tm-cg-overlay ${tierCls} ${gachaCls} bg-${esc(bgKey)} tone-${esc(toneKey)}`.replace(/\s+/g, ' ').trim();
+    const durationMs = cue.durationMs || 1800;
+
+    const artWrapInnerHtml = `
+      ${renderCgSceneSvg(cue.kind, cue)}
+      ${isRevealed ? '<div class="tm-cg-reveal-flash" aria-hidden="true"></div>' : ''}
+      <div class="tm-cg-top-pills">
+        <span class="tm-cg-kind-pill">${esc(pillIcon)} ${esc(pillBadge)}</span>
+        ${cue.stationName ? `<span class="tm-cg-station-pill">${esc(cue.stationName)}</span>` : ''}
+      </div>
+      ${actor ? `
+        <div class="tm-cg-actor-chip">
+          <span class="tm-actor-dot" style="background:${actor.color};">${actor.side + 1}</span>
+          <span>${esc(actorName)}</span>
+        </div>
+      ` : ''}
+      ${!isDrawing && cue.stat ? `<div class="tm-cg-stat-badge tm-num">${esc(cue.stat)}</div>` : ''}
+    `;
+
+    const bodyInnerHtml = `
+      <div class="tm-cg-title">${esc(titleText)}</div>
+      ${subText ? `<div class="tm-cg-sub">${esc(subText)}</div>` : ''}
+      <div class="tm-cg-foot">${esc(footText)}</div>
+    `;
+
+    const timerFillHtml = isDrawing
+      ? '<span class="tm-cg-timer-fill is-gacha-charge"></span>'
+      : '<span class="tm-cg-timer-fill"></span>';
+
+    return { overlayClass, accent, durationMs, artWrapInnerHtml, bodyInnerHtml, timerFillHtml };
+  }
+
+  _syncCgDom(state, cgSlot) {
+    const cue = this._activeCue;
+    if (!cue) {
+      if (this._renderedCgSeq !== null || cgSlot.innerHTML) {
+        cgSlot.innerHTML = '';
+      }
+      this._renderedCgSeq = null;
+      this._renderedCgPhase = null;
+      return;
+    }
+
+    // Same cue & same phase already mounted — do NOT touch DOM so animations & progress bar never flicker or reset!
+    if (this._renderedCgSeq === cue.seq && this._renderedCgPhase === cue.revealPhase) {
+      return;
+    }
+
+    // Temple gacha drawing -> revealed: update the existing overlay & card IN PLACE (no backdrop/card entrance flash!)
+    if (this._renderedCgSeq === cue.seq && this._renderedCgPhase === 'drawing' && cue.revealPhase === 'revealed') {
+      const existingOverlay = cgSlot.querySelector?.('.tm-cg-overlay');
+      if (existingOverlay) {
+        const parts = this._buildCgOverlayParts(state, cue);
+        existingOverlay.className = parts.overlayClass;
+        existingOverlay.style?.setProperty?.('--tm-cg-accent', parts.accent);
+        existingOverlay.style?.setProperty?.('--tm-cg-dur', `${parts.durationMs}ms`);
+        const artWrap = existingOverlay.querySelector?.('.tm-cg-art-wrap');
+        if (artWrap) artWrap.innerHTML = parts.artWrapInnerHtml;
+        const body = existingOverlay.querySelector?.('.tm-cg-body');
+        if (body) body.innerHTML = parts.bodyInnerHtml;
+        const timerTrack = existingOverlay.querySelector?.('.tm-cg-timer-track');
+        if (timerTrack) timerTrack.innerHTML = parts.timerFillHtml;
+        this._renderedCgPhase = cue.revealPhase;
+        return;
+      }
+    }
+
+    // Fresh CG cue
+    cgSlot.innerHTML = this._renderCgOverlayHtml(state);
+    this._renderedCgSeq = cue.seq;
+    this._renderedCgPhase = cue.revealPhase;
+  }
+
+  _renderCgOverlayHtml(state) {
+    const cue = this._activeCue;
+    if (!cue) return '';
+    const parts = this._buildCgOverlayParts(state, cue);
     return `
       <div
-        class="tm-cg-overlay ${tierCls} ${gachaCls} bg-${esc(bgKey)} tone-${esc(toneKey)}"
+        class="${parts.overlayClass}"
         data-tm-dismiss-cg="1"
         role="status"
         aria-live="assertive"
-        style="--tm-cg-accent:${esc(accent)};--tm-cg-dur:${cue.durationMs || 1800}ms;"
+        style="--tm-cg-accent:${esc(parts.accent)};--tm-cg-dur:${parts.durationMs}ms;"
       >
         <div class="tm-cg-card">
-          <div class="tm-cg-art-wrap">
-            ${renderCgSceneSvg(cue.kind, cue)}
-            ${isRevealed ? '<div class="tm-cg-reveal-flash" aria-hidden="true"></div>' : ''}
-            <div class="tm-cg-top-pills">
-              <span class="tm-cg-kind-pill">${esc(pillIcon)} ${esc(pillBadge)}</span>
-              ${cue.stationName ? `<span class="tm-cg-station-pill">${esc(cue.stationName)}</span>` : ''}
-            </div>
-            ${actor ? `
-              <div class="tm-cg-actor-chip">
-                <span class="tm-actor-dot" style="background:${actor.color};">${actor.side + 1}</span>
-                <span>${esc(actorName)}</span>
-              </div>
-            ` : ''}
-            ${!isDrawing && cue.stat ? `<div class="tm-cg-stat-badge tm-num">${esc(cue.stat)}</div>` : ''}
-          </div>
-          <div class="tm-cg-body">
-            <div class="tm-cg-title">${esc(titleText)}</div>
-            ${subText ? `<div class="tm-cg-sub">${esc(subText)}</div>` : ''}
-            <div class="tm-cg-foot">${esc(footText)}</div>
-          </div>
-          ${!isDrawing ? '<div class="tm-cg-timer-track"><span class="tm-cg-timer-fill"></span></div>' : '<div class="tm-cg-timer-track"><span class="tm-cg-timer-fill is-gacha-charge"></span></div>'}
+          <div class="tm-cg-art-wrap">${parts.artWrapInnerHtml}</div>
+          <div class="tm-cg-body">${parts.bodyInnerHtml}</div>
+          <div class="tm-cg-timer-track">${parts.timerFillHtml}</div>
         </div>
       </div>
     `;
@@ -770,6 +1026,7 @@ export class TaiwanMonopolyView {
           type="button"
           class="${classes.join(' ')}"
           style="${tileStyle}"
+          data-tile-id="${t.id}"
           data-tm-inspect="${t.id}"
           data-surge="${t.surge ? '1' : '0'}"
           aria-label="${esc(t.name)} ${esc(priceText)}"
@@ -834,7 +1091,7 @@ export class TaiwanMonopolyView {
       const isMoving = anim && anim.side === p.side;
       const r = isTurn ? 8.2 : 6.6;
       return `
-        <g class="tm-map-player-pin ${isMoving ? 'is-moving' : ''}" transform="translate(${x}, ${y})" filter="${isTurn ? 'url(#tmActiveGlow)' : 'url(#tmPinShadow)'}">
+        <g class="tm-map-player-pin ${isMoving ? 'is-moving' : ''}" data-tm-map-player="${p.side}" transform="translate(${x}, ${y})" filter="${isTurn ? 'url(#tmActiveGlow)' : 'url(#tmPinShadow)'}">
           ${isTurn ? `<circle cx="0" cy="0" r="${isMoving ? 15.5 : 13}" fill="${isMoving ? 'rgba(250,204,21,0.34)' : 'rgba(10,132,255,0.28)'}"/>` : ''}
           <circle cx="0" cy="0" r="${r}" fill="${p.color}" stroke="#FFFFFF" stroke-width="${isTurn ? 2.1 : 1.6}"/>
           <text x="0" y="3.1" fill="#FFF" font-size="${isTurn ? 8.8 : 7.4}" font-weight="700" text-anchor="middle">${p.side + 1}</text>
@@ -939,7 +1196,9 @@ export class TaiwanMonopolyView {
       const diceLabel = anim.bonus > 0
         ? `擲出 ${anim.baseDice} + ${anim.bonus}（東泉）= ${totalPts} 點`
         : `擲出 ${anim.baseDice} 點`;
-      const pct = Math.round((anim.stepIdx / Math.max(1, anim.totalSteps)) * 100);
+      const ratio = Math.max(0, Math.min(1, anim.stepIdx / Math.max(1, anim.totalSteps)));
+      const startBonus = state.startPassBonus ?? TM_START_PASS_BONUS;
+      const showStartBonus = Boolean(anim.passedStartBanner && startBonus > 0);
       const statusLine = anim.phase === 'reveal'
         ? `🎲 ${diceLabel}！準備出發…`
         : (anim.phase === 'walking'
@@ -960,8 +1219,8 @@ export class TaiwanMonopolyView {
               ${renderDiceSvg(anim.baseDice, 46)}
               <div class="tm-dice-reveal-meta">
                 <div class="tm-walk-status">${esc(statusLine)}</div>
-                <div class="tm-walk-bar"><span style="width:${pct}%;background:${walker.color};"></span></div>
-                ${anim.passedStartBanner && (state.startPassBonus ?? TM_START_PASS_BONUS) > 0 ? `<div class="tm-walk-bonus-tag">💰 經過台北車站！政府普發 +${fmtNum(state.startPassBonus ?? TM_START_PASS_BONUS)} 萬</div>` : ''}
+                <div class="tm-walk-bar"><span style="transform:scaleX(${ratio});background:${walker.color};"></span></div>
+                <div class="tm-walk-bonus-tag ${showStartBonus ? 'is-shown' : ''}">${showStartBonus ? `💰 經過台北車站！政府普發 +${fmtNum(startBonus)} 萬` : '&nbsp;'}</div>
               </div>
             </div>
           </div>
@@ -1880,7 +2139,7 @@ export class TaiwanMonopolyView {
         return;
       }
       this.isRollingAnim = true;
-      this.lastCtx.onAnimationStateChange?.(true);
+      this._syncAnimationBusy();
       let tick = 0;
       const faces = [1, 4, 2, 6, 3, 5];
       this._diceFaceVal = faces[0];
@@ -1900,10 +2159,8 @@ export class TaiwanMonopolyView {
           this._rollCycleTimer = null;
         }
         this.isRollingAnim = false;
-        const res = this.lastCtx.dispatch?.({ type: 'roll' });
-        if (!res?.ok && !this._walkAnim) {
-          this.lastCtx.onAnimationStateChange?.(false);
-        }
+        this.lastCtx.dispatch?.({ type: 'roll' });
+        this._syncAnimationBusy();
       }, 270);
     } else if (act === 'buy') {
       this.lastCtx.dispatch?.({ type: 'buy' });
@@ -1942,6 +2199,7 @@ export class TaiwanMonopolyView {
     if (this._walkTimer) clearTimeout(this._walkTimer);
     if (this._cueTimer) clearTimeout(this._cueTimer);
     if (this._cueRevealTimer) clearTimeout(this._cueRevealTimer);
+    this._reportedAnimBusy = false;
     if (this.mount && typeof this.mount.removeEventListener === 'function') {
       this.mount.removeEventListener('click', this._onClick);
       this.mount.removeEventListener('input', this._onInput);

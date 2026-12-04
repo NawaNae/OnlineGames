@@ -1240,3 +1240,188 @@ test('Transit destination picker groups stations by region in strict North-to-So
   }
   view.destroy();
 });
+
+test('TaiwanMonopolyView keeps CG overlay & animation busy stable without recreating overlay on background renders or gacha reveal', async () => {
+  const { TaiwanMonopolyView } = await import('../../src/games/taiwan-monopoly/TaiwanMonopolyView.js');
+
+  // Minimal live-DOM mock to detect node teardown vs in-place updates
+  function makeSlot(cls) {
+    return {
+      className: cls,
+      _html: '',
+      writes: 0,
+      firstElementChild: null,
+      style: {
+        _props: {},
+        setProperty(k, v) { this._props[k] = v; },
+        getPropertyValue(k) { return this._props[k] || ''; },
+      },
+      classList: {
+        _set: new Set(cls.split(/\s+/).filter(Boolean)),
+        add(c) { this._set.add(c); },
+        remove(c) { this._set.delete(c); },
+        toggle(c, f) { if (f) this._set.add(c); else this._set.delete(c); },
+        contains(c) { return this._set.has(c); },
+      },
+      get innerHTML() { return this._html; },
+      set innerHTML(v) {
+        this._html = String(v);
+        this.writes += 1;
+      },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+    };
+  }
+
+  const slots = {
+    '.tm-shell': {
+      dataset: { mobileTab: 'board' },
+      querySelector(sel) { return slots[sel] || null; },
+    },
+    '.tm-stock-bar': makeSlot('tm-stock-bar'),
+    '.tm-slot-toast': makeSlot('tm-slot-toast'),
+    '.tm-main-grid': makeSlot('tm-main-grid'),
+    '.tm-board-wrap': makeSlot('tm-board-wrap'),
+    '.tm-board-grid': makeSlot('tm-board-grid'),
+    '.tm-sidebar': makeSlot('tm-sidebar'),
+    '.tm-mobile-nav': makeSlot('tm-mobile-nav'),
+    '.tm-slot-modal': makeSlot('tm-slot-modal'),
+    '.tm-slot-cg': makeSlot('tm-slot-cg'),
+    '.tm-cg-overlay': null,
+    '.tm-cg-art-wrap': makeSlot('tm-cg-art-wrap'),
+    '.tm-cg-body': makeSlot('tm-cg-body'),
+    '.tm-cg-timer-track': makeSlot('tm-cg-timer-track'),
+  };
+
+  // Wire CG slot so writing an overlay creates a trackable overlay instance
+  const cgSlot = slots['.tm-slot-cg'];
+  Object.defineProperty(cgSlot, 'innerHTML', {
+    get() { return this._html; },
+    set(v) {
+      this._html = String(v);
+      this.writes += 1;
+      if (this._html.includes('tm-cg-overlay')) {
+        const overlayNode = makeSlot('tm-cg-overlay');
+        overlayNode.querySelector = (sel) => slots[sel] || null;
+        slots['.tm-cg-overlay'] = overlayNode;
+      } else {
+        slots['.tm-cg-overlay'] = null;
+      }
+    },
+  });
+  cgSlot.querySelector = (sel) => (sel === '.tm-cg-overlay' ? slots['.tm-cg-overlay'] : null);
+
+  let hasRenderedShell = false;
+  const mount = {
+    _html: '',
+    shellWrites: 0,
+    get innerHTML() { return this._html; },
+    set innerHTML(v) {
+      this._html = String(v);
+      this.shellWrites += 1;
+      hasRenderedShell = this._html.includes('tm-shell');
+      if (hasRenderedShell && this._html.includes('tm-cg-overlay')) {
+        const overlayNode = makeSlot('tm-cg-overlay');
+        overlayNode.querySelector = (sel) => slots[sel] || null;
+        slots['.tm-cg-overlay'] = overlayNode;
+      }
+    },
+    querySelector(sel) {
+      if (!hasRenderedShell) return null;
+      return slots[sel] || null;
+    },
+    querySelectorAll() { return []; },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  // Temporarily simulate browser window & document for live-DOM + busy lifecycle testing
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  globalThis.window = {};
+  globalThis.document = {
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  let view = null;
+  try {
+    const model = new TaiwanMonopolyModel({ playerCount: 2, maxRounds: 25, seed: 42 });
+    const sp = model.serialize();
+    sp.players[0].pos = 18; // 台南 temple
+    sp.phase = 'post_roll';
+    model.deserialize(sp);
+
+    const busyEvents = [];
+    const ctx = {
+      localSide: 0,
+      motionMode: 'full',
+      getPlayerName: (s) => `P${s + 1}`,
+      onAnimationStateChange: (busy) => busyEvents.push(Boolean(busy)),
+    };
+
+    view = new TaiwanMonopolyView(mount);
+    view.render(model.getState(), ctx);
+    assert.equal(mount.shellWrites, 1, 'Initial render creates shell once');
+
+    // Trigger 2-stage temple gacha CG
+    model.applyAction({ type: 'drawTemple', side: 0 });
+    view.render(model.getState(), ctx);
+    assert.equal(mount.shellWrites, 1, 'Subsequent renders must NOT rewrite entire mount.innerHTML');
+    assert.ok(view._activeCue, 'Gacha cue must be active');
+    assert.equal(view._activeCue.revealPhase, 'drawing');
+    assert.equal(busyEvents[busyEvents.length - 1], true, 'Active CG cue must keep animation state busy=true so bots wait');
+
+    const overlayRefBefore = slots['.tm-cg-overlay'];
+    const cgWritesAfterMount = cgSlot.writes;
+    assert.ok(overlayRefBefore, 'CG overlay node must exist');
+
+    // Background render while same CG cue & phase are active must NOT recreate CG overlay or restart timer
+    view.render(model.getState(), ctx);
+    view.render(model.getState(), ctx);
+    assert.equal(cgSlot.writes, cgWritesAfterMount, 'Background renders must NOT rewrite CG slot');
+    assert.strictEqual(slots['.tm-cg-overlay'], overlayRefBefore, 'CG overlay node identity must stay unchanged');
+
+    // Transitioning gacha drawing -> revealed must update existing overlay IN PLACE without recreating overlay node
+    view._revealActiveCue();
+    assert.equal(cgSlot.writes, cgWritesAfterMount, 'Gacha reveal must update existing CG card in place without recreating overlay');
+    assert.strictEqual(slots['.tm-cg-overlay'], overlayRefBefore, 'Overlay DOM node must remain same reference across gacha reveal');
+    assert.equal(slots['.tm-cg-timer-track'].innerHTML.includes('tm-cg-timer-fill'), true);
+    assert.equal(slots['.tm-cg-timer-track'].innerHTML.includes('is-gacha-charge'), false);
+
+    // Dismissing CG clears overlay and releases animation busy -> false
+    view._dismissActiveCue(false);
+    assert.equal(view._activeCue, null);
+    assert.equal(busyEvents[busyEvents.length - 1], false, 'Dismissing last CG cue must release animation state busy=false');
+  } finally {
+    view?.destroy();
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+  }
+});
+
+test('TaiwanMonopoly CSS prevents board deformation, tile scaling distortion, and progress bar jitter on mobile', async () => {
+  const fs = await import('node:fs/promises');
+  const css = await fs.readFile(new URL('../../assets/styles/boards.css', import.meta.url), 'utf8');
+
+  // 1. Walk step tile highlight must not scale/distort tile box geometry
+  const walkStepBlock = css.match(/\.tm-tile\.is-walk-step\s*\{[^}]*\}/)?.[0] || '';
+  assert.ok(walkStepBlock.length > 0, 'Missing .tm-tile.is-walk-step rule');
+  assert.equal(/transform\s*:\s*scale/.test(walkStepBlock), false, '.tm-tile.is-walk-step must not apply transform: scale() distortion');
+
+  // 2. Walk status text must stay single-line so .tm-walk-bar never jumps vertically
+  const walkStatusBlock = css.match(/\.tm-walk-status\s*\{[^}]*\}/)?.[0] || '';
+  assert.ok(walkStatusBlock.length > 0, 'Missing .tm-walk-status rule');
+  assert.equal(/white-space\s*:\s*nowrap/.test(walkStatusBlock), true, '.tm-walk-status must use white-space: nowrap');
+
+  // 3. CG bottom timer track must not collapse in flex column
+  const cgTimerTrackBlock = css.match(/\.tm-cg-timer-track\s*\{[^}]*\}/)?.[0] || '';
+  assert.ok(cgTimerTrackBlock.length > 0, 'Missing .tm-cg-timer-track rule');
+  assert.equal(/flex-shrink\s*:\s*0/.test(cgTimerTrackBlock), true, '.tm-cg-timer-track must set flex-shrink: 0');
+
+  // 4. Mobile normal mode board grid must use rigid 1fr rows (minmax(0, 1fr)) to avoid accordion stretching
+  const mobileMediaMatch = css.match(/@media\s*\(max-width:\s*960px\)\s*\{[\s\S]*?\n\}/)?.[0] || '';
+  assert.ok(mobileMediaMatch.includes('repeat(8, minmax(0, 1fr))'), 'Mobile normal mode .tm-board-grid must lock row tracks with minmax(0, 1fr)');
+});

@@ -1000,9 +1000,9 @@ export class RoomView {
 
   _clearBoardFitTransform() {
     if (!this.boardMount) return;
-    this.boardMount.style.transform = '';
-    this.boardMount.style.transformOrigin = '';
-    delete this.boardMount.dataset.fitScale;
+    if (this.boardMount.style.transform) this.boardMount.style.transform = '';
+    if (this.boardMount.style.transformOrigin) this.boardMount.style.transformOrigin = '';
+    if ('fitScale' in this.boardMount.dataset) delete this.boardMount.dataset.fitScale;
   }
 
   _syncFullscreenStageLayout() {
@@ -1012,17 +1012,32 @@ export class RoomView {
     }
 
     const metrics = getViewportMetrics();
-    document.body.dataset.fsOrient = metrics.orientation;
-    document.body.dataset.fsHandheld = metrics.isHandheld ? '1' : '0';
-    document.body.dataset.fsGame = this.gameMeta.id;
+    if (document.body.dataset.fsOrient !== metrics.orientation) {
+      document.body.dataset.fsOrient = metrics.orientation;
+    }
+    const handheldVal = metrics.isHandheld ? '1' : '0';
+    if (document.body.dataset.fsHandheld !== handheldVal) {
+      document.body.dataset.fsHandheld = handheldVal;
+    }
+    if (document.body.dataset.fsGame !== this.gameMeta.id) {
+      document.body.dataset.fsGame = this.gameMeta.id;
+    }
 
     const availW = Math.max(0, this.stageViewportEl.clientWidth);
     const availH = Math.max(0, this.stageViewportEl.clientHeight);
     const fsTier = resolveFullscreenTier(availW || metrics.width, availH || metrics.height);
-    document.body.dataset.fsTier = fsTier;
+    if (document.body.dataset.fsTier !== fsTier) {
+      document.body.dataset.fsTier = fsTier;
+    }
     if (availW > 0 && availH > 0) {
-      this.stageEl.style.setProperty('--fs-stage-w', `${availW}px`);
-      this.stageEl.style.setProperty('--fs-stage-h', `${availH}px`);
+      const nextW = `${availW}px`;
+      const nextH = `${availH}px`;
+      if (this.stageEl.style.getPropertyValue('--fs-stage-w') !== nextW) {
+        this.stageEl.style.setProperty('--fs-stage-w', nextW);
+      }
+      if (this.stageEl.style.getPropertyValue('--fs-stage-h') !== nextH) {
+        this.stageEl.style.setProperty('--fs-stage-h', nextH);
+      }
     }
 
     const layoutKey = `${this._isFullscreen}|${metrics.orientation}|${metrics.isHandheld}|${metrics.isTallHandheldPortrait}`;
