@@ -703,14 +703,14 @@ export class RoomView {
             </div>
             <div class="fs-hud-actions">
               <button type="button" class="fs-pill-btn" id="fs-players-toggle" aria-label="玩家與排名" title="玩家與排名">🏆</button>
-              <button type="button" class="fs-pill-btn" id="fs-settings-btn" aria-label="外觀與動畫設定" title="設定與動畫開關">⚙️</button>
+              <button type="button" class="fs-pill-btn" id="fs-settings-btn" aria-label="外觀、動畫與音效設定" title="外觀、動畫與音效設定">⚙️</button>
               <button type="button" class="fs-pill-btn" id="fs-menu-toggle" aria-label="展開快捷操作" title="對局選單">☰</button>
               <button type="button" class="fs-pill-btn fs-exit-btn" id="fs-exit-btn" aria-label="退出全螢幕" title="退出全螢幕">✕</button>
             </div>
             <div class="fs-menu-popover" id="fs-menu-popover" hidden>
               <button type="button" class="btn btn-sm" data-fs-act="players" id="fs-players-btn">🏆 玩家與排名</button>
               <button type="button" class="btn btn-sm" data-fs-act="qr" id="fs-qr-btn" style="display:none;">📱 邀請 QR Code</button>
-              <button type="button" class="btn btn-sm" data-fs-act="settings" id="fs-menu-settings-btn">⚙️ 外觀與動畫設定</button>
+              <button type="button" class="btn btn-sm" data-fs-act="settings" id="fs-menu-settings-btn">⚙️ 外觀、動畫與音效</button>
               <button type="button" class="btn btn-sm" data-fs-act="undo" id="fs-undo-btn">↩️ 悔棋</button>
               <button type="button" class="btn btn-sm" data-fs-act="chat" id="fs-chat-btn">💬 聊天室</button>
               <button type="button" class="btn btn-sm" data-fs-act="reset">🔄 重新開局</button>

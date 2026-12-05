@@ -11,6 +11,7 @@ import {
   getOrderedTransitGroups,
 } from './TaiwanMonopolyData.js';
 import { renderCgSceneSvg, getCgSceneMeta } from './TaiwanMonopolyCG.js';
+import { audioManager } from '../../core/AudioManager.js';
 
 function esc(str) {
   return String(str ?? '')
@@ -44,111 +45,12 @@ function pnlToneClass(val) {
   return 'tm-muted-txt';
 }
 
-let _sharedAudioCtx = null;
 function playTactileTone(kind = 'step', stepIdx = 0) {
-  if (typeof window === 'undefined') return;
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    if (!_sharedAudioCtx) _sharedAudioCtx = new AudioCtx();
-    if (_sharedAudioCtx.state === 'suspended') return;
-    const now = _sharedAudioCtx.currentTime;
-    const osc = _sharedAudioCtx.createOscillator();
-    const gain = _sharedAudioCtx.createGain();
-    osc.connect(gain);
-    gain.connect(_sharedAudioCtx.destination);
-    if (kind === 'dice') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(220 + (stepIdx % 5) * 45, now);
-      gain.gain.setValueAtTime(0.045, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
-      osc.start(now);
-      osc.stop(now + 0.05);
-    } else if (kind === 'step') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(360 + Math.min(stepIdx, 8) * 38, now);
-      osc.frequency.exponentialRampToValueAtTime(520 + Math.min(stepIdx, 8) * 42, now + 0.055);
-      gain.gain.setValueAtTime(0.06, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-      osc.start(now);
-      osc.stop(now + 0.08);
-    } else if (kind === 'start') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(587, now);
-      osc.frequency.setValueAtTime(880, now + 0.06);
-      gain.gain.setValueAtTime(0.07, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-      osc.start(now);
-      osc.stop(now + 0.19);
-    } else if (kind === 'land') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(523.25, now);
-      osc.frequency.exponentialRampToValueAtTime(659.25, now + 0.09);
-      gain.gain.setValueAtTime(0.07, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-      osc.start(now);
-      osc.stop(now + 0.17);
-    } else if (kind === 'fanfare') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(523.25, now);
-      osc.frequency.setValueAtTime(659.25, now + 0.07);
-      osc.frequency.setValueAtTime(783.99, now + 0.14);
-      osc.frequency.setValueAtTime(1046.5, now + 0.21);
-      gain.gain.setValueAtTime(0.075, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
-      osc.start(now);
-      osc.stop(now + 0.38);
-    } else if (kind === 'chime') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(659.25, now);
-      osc.frequency.setValueAtTime(880, now + 0.08);
-      gain.gain.setValueAtTime(0.06, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-      osc.start(now);
-      osc.stop(now + 0.25);
-    } else if (kind === 'siren' || kind === 'alarm') {
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(kind === 'siren' ? 740 : 420, now);
-      osc.frequency.linearRampToValueAtTime(kind === 'siren' ? 520 : 280, now + 0.14);
-      osc.frequency.linearRampToValueAtTime(kind === 'siren' ? 740 : 360, now + 0.28);
-      gain.gain.setValueAtTime(0.045, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
-      osc.start(now);
-      osc.stop(now + 0.35);
-    } else if (kind === 'curse' || kind === 'impact') {
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(kind === 'impact' ? 190 : 260, now);
-      osc.frequency.exponentialRampToValueAtTime(72, now + 0.24);
-      gain.gain.setValueAtTime(0.055, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-      osc.start(now);
-      osc.stop(now + 0.29);
-    } else if (kind === 'whoosh') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(240, now);
-      osc.frequency.exponentialRampToValueAtTime(920, now + 0.18);
-      gain.gain.setValueAtTime(0.05, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-      osc.start(now);
-      osc.stop(now + 0.26);
-    }
-  } catch {
-    // Ignore audio context restrictions
-  }
+  audioManager.playGameSfx(kind, stepIdx);
 }
 
 function unlockAudioContext() {
-  if (typeof window === 'undefined') return;
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    if (!_sharedAudioCtx) _sharedAudioCtx = new AudioCtx();
-    if (_sharedAudioCtx.state === 'suspended') {
-      _sharedAudioCtx.resume().catch(() => {});
-    }
-  } catch {
-    // Ignore
-  }
+  audioManager.unlock();
 }
 
 function renderDiceSvg(val, size = 44) {

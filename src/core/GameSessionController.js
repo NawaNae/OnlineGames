@@ -11,6 +11,130 @@ const MAX_HISTORY = 100;
 const DEFAULT_LOCAL_NAMES = ['玩家', '阿明', '小美', '阿凱', '小芳', '阿豪'];
 const DEFAULT_LOCAL_AVATARS = ['🦊', '🐼', '🦁', '🐸', '🦉', '🐙'];
 
+/**
+ * Pure helper computing a deterministic key representing whether the local human
+ * can currently take a gameplay action (turn or interactive phase/trade).
+ * Returns null when waiting, in lobby, spectating, or game ended.
+ */
+export function resolveActionPromptKey({
+  gameId = '',
+  state = null,
+  roomPhase = 'playing',
+  viewSide = null,
+  netSide = null,
+  isBotSide = () => false,
+  hasActiveHuman = true,
+  model = null,
+} = {}) {
+  if (roomPhase !== 'playing') return null;
+  if (netSide === -1) return null;
+  if (!state) return null;
+  if (state.winner !== null && state.winner !== undefined) return null;
+
+  if (viewSide !== null && viewSide !== undefined) {
+    if (viewSide < 0 || isBotSide(viewSide)) return null;
+    if (state.resignedSides?.includes(viewSide)) return null;
+    if (state.players?.[viewSide]?.bankrupt) return null;
+
+    if (gameId === 'taiwan-monopoly' && state.pendingTrade) {
+      const tr = state.pendingTrade;
+      if (tr.toSide === viewSide) {
+        return `trade:${tr.fromSide}:${tr.toSide}:${tr.tileId}:${tr.price}`;
+      }
+      return null;
+    }
+
+    if (state.phase === 'setup') {
+      return !state.ready?.[viewSide] ? 'setup' : null;
+    }
+    if (state.phase === 'pick') {
+      return state.pendingPicks?.[viewSide] === null
+        ? `pick:${state.round ?? 1}:${state.hands?.[viewSide]?.length ?? 0}`
+        : null;
+    }
+    if (state.phase === 'bet') {
+      const canBet = !state.betLocked?.[viewSide]
+        && state.statuses?.[viewSide] !== 'broke'
+        && (state.chips?.[viewSide] ?? 1) > 0;
+      return canBet ? `bet:${state.round ?? 1}` : null;
+    }
+    if (state.phase === 'round_end' || state.phase === 'reveal') {
+      const canNext = !model?.canSideAct || model.canSideAct(viewSide, { type: 'nextRound' });
+      return canNext ? `round_end:${state.round ?? 1}` : null;
+    }
+    if (gameId === 'heart-attack') {
+      const canFlip = state.turn === viewSide
+        && !state.flipLocked
+        && (state.hands?.[viewSide]?.length ?? 0) > 0;
+      return canFlip ? `turn:${viewSide}` : null;
+    }
+
+    if (state.turn === viewSide && (!model?.canSideAct || model.canSideAct(viewSide))) {
+      return `turn:${viewSide}`;
+    }
+    return null;
+  }
+
+  // Local hotseat / solo mode (viewSide === null)
+  const n = state.playerCount || state.players?.length || state.hands?.length || 2;
+  if (gameId === 'taiwan-monopoly' && state.pendingTrade) {
+    const tr = state.pendingTrade;
+    return !isBotSide(tr.toSide)
+      ? `trade:${tr.fromSide}:${tr.toSide}:${tr.tileId}:${tr.price}`
+      : null;
+  }
+  if (state.phase === 'setup') {
+    for (let s = 0; s < n; s += 1) {
+      if (!isBotSide(s) && !state.ready?.[s]) return 'setup';
+    }
+    return null;
+  }
+  if (state.phase === 'pick') {
+    for (let s = 0; s < n; s += 1) {
+      if (!isBotSide(s) && !state.resignedSides?.includes(s) && state.pendingPicks?.[s] === null) {
+        return `pick:${state.round ?? 1}:${state.hands?.[s]?.length ?? 0}`;
+      }
+    }
+    return null;
+  }
+  if (state.phase === 'bet') {
+    for (let s = 0; s < n; s += 1) {
+      if (
+        !isBotSide(s)
+        && !state.resignedSides?.includes(s)
+        && !state.betLocked?.[s]
+        && state.statuses?.[s] !== 'broke'
+        && (state.chips?.[s] ?? 1) > 0
+      ) {
+        return `bet:${state.round ?? 1}`;
+      }
+    }
+    return null;
+  }
+  if (state.phase === 'round_end' || state.phase === 'reveal') {
+    return hasActiveHuman ? `round_end:${state.round ?? 1}` : null;
+  }
+  if (gameId === 'heart-attack') {
+    if (
+      Number.isInteger(state.turn)
+      && !isBotSide(state.turn)
+      && !state.flipLocked
+      && (state.hands?.[state.turn]?.length ?? 0) > 0
+    ) {
+      return `turn:${state.turn}`;
+    }
+    return null;
+  }
+  if (
+    Number.isInteger(state.turn)
+    && !isBotSide(state.turn)
+    && (!model?.canSideAct || model.canSideAct(state.turn))
+  ) {
+    return `turn:${state.turn}`;
+  }
+  return null;
+}
+
 export class GameSessionController {
   constructor({
     model,
@@ -25,6 +149,7 @@ export class GameSessionController {
     defaultLocalBots = false,
     botDelayMs = null,
     botActionResolver = null,
+    audioManager = null,
   }) {
     this.model = model;
     this.gameView = gameView;
@@ -32,6 +157,8 @@ export class GameSessionController {
     this.profile = profile;
     this.gameMeta = gameMeta;
     this.motionMode = motionMode;
+    this.audioManager = audioManager;
+    this._lastActionPromptKey = null;
     this.peerProfile = null;
     this.seats = []; // Array of { id, nickname, avatar, peerId?, ready, isBot?, botDifficulty? } | null
     this.spectators = []; // Array of { id, nickname, avatar, peerId? }
@@ -476,6 +603,7 @@ export class GameSessionController {
     this.peerProfile = null;
     this._assignedSide = null;
     this._pendingProposal = null;
+    this._lastActionPromptKey = null;
     this.settingsNotice = null;
     this.spectators = [];
     this.seats = Array(this.getPlayerCount()).fill(null);
@@ -566,6 +694,7 @@ export class GameSessionController {
     const seed = Math.floor(Math.random() * 2147483647);
     this._history = [];
     this._pendingProposal = null;
+    this._lastActionPromptKey = null;
     this._turnAnimBusy = false;
     this.roomView?.setTurnAnimationBusy?.(false);
     this.model.reset({ ...this.roomOptions, seed });
@@ -659,6 +788,7 @@ export class GameSessionController {
     const seed = mergedOptions.seed ?? Math.floor(Math.random() * 2147483647);
     this._history = [];
     this._pendingProposal = null;
+    this._lastActionPromptKey = null;
     this.settingsNotice = null;
     this._turnAnimBusy = false;
     this.roomView?.setTurnAnimationBusy?.(false);
@@ -686,6 +816,7 @@ export class GameSessionController {
     this._clearBotTimers();
     this.roomPhase = 'lobby';
     this._pendingProposal = null;
+    this._lastActionPromptKey = null;
     this.settingsNotice = null;
     this._turnAnimBusy = false;
     this.roomView?.setTurnAnimationBusy?.(false);
@@ -737,6 +868,12 @@ export class GameSessionController {
     this._pushHistory(beforeSnapshot);
     this._pendingProposal = null;
     this._botFailCount = 0;
+
+    if (viewSide !== null) {
+      // Local player just clicked an action themselves: update prompt key silently
+      // so own sub-actions / animations never echo a turn alert back at the actor.
+      this._lastActionPromptKey = this._computeActionPromptKey();
+    }
 
     if (netSide !== null) {
       this._send(MESSAGE_TYPES.ACTION, enriched);
@@ -893,6 +1030,7 @@ export class GameSessionController {
     const nextOptions = { ...merged, seed };
     this._history = [];
     this._pendingProposal = null;
+    this._lastActionPromptKey = null;
     this._turnAnimBusy = false;
     this.roomView?.setTurnAnimationBusy?.(false);
     this.model.reset(nextOptions);
@@ -1093,6 +1231,7 @@ export class GameSessionController {
         if (this.transport?.role === 'guest') {
           this._history = [];
           this._pendingProposal = null;
+          this._lastActionPromptKey = null;
           this.settingsNotice = null;
           if (msg.payload?.options) this.roomOptions = { ...msg.payload.options };
           if (msg.payload?.snapshot) {
@@ -1108,6 +1247,7 @@ export class GameSessionController {
         if (this.transport?.role === 'guest') {
           this.roomPhase = 'lobby';
           this._pendingProposal = null;
+          this._lastActionPromptKey = null;
           this.settingsNotice = null;
           this.roomView?.notify?.('房主已返回房間設定大廳', 'info');
           this.renderAll();
@@ -1198,6 +1338,9 @@ export class GameSessionController {
           this._pendingProposal = { direction: 'incoming', kind };
           this._relayRaw(raw, fromPeerId);
           this.renderRoom();
+          if (this.roomPhase === 'playing' && this.getLocalSide() !== -1) {
+            this.audioManager?.playTurnAlert?.();
+          }
         }
         break;
       }
@@ -1225,6 +1368,7 @@ export class GameSessionController {
       case MESSAGE_TYPES.RESET: {
         this._history = [];
         this._pendingProposal = null;
+        this._lastActionPromptKey = null;
         if (msg.payload) this.roomOptions = { ...this.roomOptions, ...msg.payload };
         this.model.reset(msg.payload || {});
         this._initSeats();
@@ -1317,10 +1461,37 @@ export class GameSessionController {
         const nextBusy = Boolean(busy);
         this._turnAnimBusy = nextBusy;
         this.roomView?.setTurnAnimationBusy?.(nextBusy);
-        if (!nextBusy) this._scheduleBotStep();
+        if (!nextBusy) {
+          this._syncActionPrompt();
+          this._scheduleBotStep();
+        }
       },
     });
     this.renderRoom();
+    this._syncActionPrompt();
+  }
+
+  _computeActionPromptKey() {
+    return resolveActionPromptKey({
+      gameId: this.model.gameId || this.gameMeta?.id || '',
+      state: this.model.getState(),
+      roomPhase: this.roomPhase,
+      viewSide: this.getViewSide(),
+      netSide: this.getLocalSide(),
+      isBotSide: (side) => this.isBotSide(side),
+      hasActiveHuman: this.hasActiveHumanPlayer(),
+      model: this.model,
+    });
+  }
+
+  _syncActionPrompt({ silent = false } = {}) {
+    if (this._destroyed || this._turnAnimBusy) return;
+    const nextKey = this._computeActionPromptKey();
+    const prevKey = this._lastActionPromptKey;
+    this._lastActionPromptKey = nextKey;
+    if (!silent && nextKey && nextKey !== prevKey) {
+      this.audioManager?.playTurnAlert?.();
+    }
   }
 
   // ---------------- Bot AI Orchestration ----------------

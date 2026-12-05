@@ -1560,6 +1560,74 @@ body.is-game-fullscreen #endgame-confirm-slot {
   color: var(--text-secondary);
 }
 
+.settings-audio-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-audio-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 2px 0;
+}
+
+.settings-audio-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-test-sound-btn {
+  padding: 4px 9px;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.settings-volume-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: opacity 0.15s ease;
+}
+
+.settings-volume-row.is-disabled {
+  opacity: 0.45;
+}
+
+.settings-sub-label {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  min-width: 48px;
+}
+
+.settings-range {
+  flex: 1 1 auto;
+  min-width: 100px;
+  height: 6px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.settings-range:disabled {
+  cursor: not-allowed;
+}
+
+.settings-volume-val {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  min-width: 34px;
+  text-align: right;
+}
+
+.settings-hint {
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
 .settings-pwa-tip {
   background: var(--accent-soft);
   border-color: var(--accent);

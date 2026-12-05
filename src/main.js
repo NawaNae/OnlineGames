@@ -1,6 +1,7 @@
 import { EventBus } from './core/EventBus.js';
 import { UserProfileModel } from './core/UserProfileModel.js';
 import { ThemeModel } from './core/ThemeModel.js';
+import { audioManager } from './core/AudioManager.js';
 import { Router } from './core/Router.js';
 import { GameSessionController } from './core/GameSessionController.js';
 import { LocalTransport } from './core/network/LocalTransport.js';
@@ -72,6 +73,97 @@ window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', (
 
 syncThemeUI();
 
+// ---------------- Audio Settings Wiring (Turn Alert + Separate Game SFX) ----------------
+if (typeof document !== 'undefined') {
+  const unlockAudio = () => audioManager.unlock();
+  document.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+  document.addEventListener('keydown', unlockAudio, { capture: true, passive: true });
+}
+
+function syncAudioUI() {
+  const cfg = audioManager.getSettings();
+  const turnPct = Math.round(cfg.turnAlertVolume * 100);
+  const sfxPct = Math.round(cfg.gameSfxVolume * 100);
+
+  for (const btn of document.querySelectorAll('#turn-alert-group button')) {
+    btn.classList.toggle('active', (btn.dataset.turnAlert === 'on') === cfg.turnAlertEnabled);
+  }
+  const turnRange = document.getElementById('turn-alert-volume');
+  const turnVal = document.getElementById('turn-alert-volume-val');
+  const turnRow = document.getElementById('turn-alert-volume-row');
+  if (turnRange) {
+    turnRange.value = String(Math.max(10, turnPct));
+    turnRange.disabled = !cfg.turnAlertEnabled;
+  }
+  if (turnVal) turnVal.textContent = `${turnPct}%`;
+  if (turnRow) turnRow.classList.toggle('is-disabled', !cfg.turnAlertEnabled);
+
+  for (const btn of document.querySelectorAll('#game-sfx-group button')) {
+    btn.classList.toggle('active', (btn.dataset.gameSfx === 'on') === cfg.gameSfxEnabled);
+  }
+  const sfxRange = document.getElementById('game-sfx-volume');
+  const sfxVal = document.getElementById('game-sfx-volume-val');
+  const sfxRow = document.getElementById('game-sfx-volume-row');
+  if (sfxRange) {
+    sfxRange.value = String(Math.max(10, sfxPct));
+    sfxRange.disabled = !cfg.gameSfxEnabled;
+  }
+  if (sfxVal) sfxVal.textContent = `${sfxPct}%`;
+  if (sfxRow) sfxRow.classList.toggle('is-disabled', !cfg.gameSfxEnabled);
+}
+
+document.getElementById('turn-alert-group')?.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-turn-alert]');
+  if (!btn) return;
+  const enabled = btn.dataset.turnAlert === 'on';
+  audioManager.setTurnAlertEnabled(enabled);
+  syncAudioUI();
+  if (enabled) audioManager.playTurnAlert({ force: true });
+  showToast(enabled ? '已開啟回合提示音' : '已關閉回合提示音', 'info');
+});
+
+document.getElementById('turn-alert-volume')?.addEventListener('input', (ev) => {
+  audioManager.setTurnAlertVolume(Number(ev.target.value) / 100);
+  syncAudioUI();
+});
+
+document.getElementById('turn-alert-volume')?.addEventListener('change', () => {
+  if (audioManager.isTurnAlertEnabled()) {
+    audioManager.playTurnAlert({ force: true });
+  }
+});
+
+document.getElementById('turn-alert-test-btn')?.addEventListener('click', () => {
+  audioManager.playTurnAlert({ force: true });
+});
+
+document.getElementById('game-sfx-group')?.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-game-sfx]');
+  if (!btn) return;
+  const enabled = btn.dataset.gameSfx === 'on';
+  audioManager.setGameSfxEnabled(enabled);
+  syncAudioUI();
+  if (enabled) audioManager.playGameSfx('chime', 0, { force: true });
+  showToast(enabled ? '已開啟遊戲音效' : '已關閉遊戲音效', 'info');
+});
+
+document.getElementById('game-sfx-volume')?.addEventListener('input', (ev) => {
+  audioManager.setGameSfxVolume(Number(ev.target.value) / 100);
+  syncAudioUI();
+});
+
+document.getElementById('game-sfx-volume')?.addEventListener('change', () => {
+  if (audioManager.isGameSfxEnabled()) {
+    audioManager.playGameSfx('chime', 0, { force: true });
+  }
+});
+
+document.getElementById('game-sfx-test-btn')?.addEventListener('click', () => {
+  audioManager.playGameSfx('chime', 0, { force: true });
+});
+
+syncAudioUI();
+
 // ---------------- Shared User Profile & Dedicated Settings Dialog ----------------
 const settingsDialog = document.getElementById('settings-dialog');
 const quickNicknameInput = document.getElementById('quick-nickname-input');
@@ -135,6 +227,7 @@ function openSettingsDialog() {
     `).join('');
   }
   syncThemeUI();
+  syncAudioUI();
   syncFullscreenSettingRow();
   settingsDialog?.showModal();
 }
@@ -320,6 +413,7 @@ async function mountRoute(route) {
       gameMeta: meta,
       motionMode: themeModel.getMotionMode(),
       defaultLocalBots: Boolean(meta.hiddenInfoLocalTest && !allowLocalTest),
+      audioManager,
     });
 
     // Direct invite link: #/game/<id>?room=XXXXXX[&pwd=YYY][&spectate=1]

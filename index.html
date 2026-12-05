@@ -44,7 +44,7 @@
           />
         </div>
 
-        <button type="button" class="header-icon-btn" id="settings-btn" title="外觀、主題、動畫與訪客設定" aria-label="開啟設定">
+        <button type="button" class="header-icon-btn" id="settings-btn" title="外觀、主題、動畫、音效與訪客設定" aria-label="開啟設定">
           <span aria-hidden="true">⚙️</span>
           <span class="header-btn-label">設定</span>
         </button>
@@ -88,6 +88,50 @@
         <div class="settings-row" id="settings-fullscreen-row" hidden>
           <span class="settings-label">沉浸牌桌</span>
           <button type="button" class="btn btn-sm" id="settings-fs-toggle-btn">⛶ 切換全螢幕</button>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-section-title">🔊 音效與提示（跨遊戲儲存）</div>
+
+        <div class="settings-audio-block">
+          <div class="settings-row">
+            <span class="settings-label">回合提示音</span>
+            <div class="settings-audio-controls">
+              <div class="segmented" role="group" aria-label="回合提示音開關" id="turn-alert-group">
+                <button type="button" data-turn-alert="on">開啟</button>
+                <button type="button" data-turn-alert="off">關閉</button>
+              </div>
+              <button type="button" class="btn btn-sm settings-test-sound-btn" id="turn-alert-test-btn" title="試聽回合提示音">試聽</button>
+            </div>
+          </div>
+          <div class="settings-volume-row" id="turn-alert-volume-row">
+            <span class="settings-sub-label">提示音量</span>
+            <input type="range" class="settings-range" id="turn-alert-volume" min="10" max="100" step="5" value="60" aria-label="回合提示音量" />
+            <span class="settings-volume-val" id="turn-alert-volume-val">60%</span>
+          </div>
+          <div class="muted settings-hint">輪到自己回合或可操作時輕聲提醒，所有遊戲共用（含台灣千萬富翁）。</div>
+        </div>
+
+        <div class="settings-audio-divider"></div>
+
+        <div class="settings-audio-block">
+          <div class="settings-row">
+            <span class="settings-label">遊戲音效</span>
+            <div class="settings-audio-controls">
+              <div class="segmented" role="group" aria-label="遊戲音效開關" id="game-sfx-group">
+                <button type="button" data-game-sfx="on">開啟</button>
+                <button type="button" data-game-sfx="off">關閉</button>
+              </div>
+              <button type="button" class="btn btn-sm settings-test-sound-btn" id="game-sfx-test-btn" title="試聽遊戲音效">試聽</button>
+            </div>
+          </div>
+          <div class="settings-volume-row" id="game-sfx-volume-row">
+            <span class="settings-sub-label">音效音量</span>
+            <input type="range" class="settings-range" id="game-sfx-volume" min="10" max="100" step="5" value="70" aria-label="遊戲音效音量" />
+            <span class="settings-volume-val" id="game-sfx-volume-val">70%</span>
+          </div>
+          <div class="muted settings-hint">骰子、移動、事件等遊戲特效音（如台灣千萬富翁），與回合提示音分開調整。</div>
         </div>
       </section>
 
